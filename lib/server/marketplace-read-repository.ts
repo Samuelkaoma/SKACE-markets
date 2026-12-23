@@ -3,9 +3,11 @@ import { formatDistanceToNow } from "date-fns"
 import { platformSignals } from "@/lib/data/demo-signals"
 import { demoAccounts } from "@/lib/data/demo-users"
 import { clearAndReseedDatabase, fromSqlBoolean, getDatabase, parseJson } from "@/lib/server/database"
+import { ngwee, type Ngwee } from "@/lib/money"
 import type {
   AchievementItem,
   ActivityItem,
+  ApplicationStatus,
   DemoAccount,
   EmployerProfile,
   EscrowRecord,
@@ -35,9 +37,9 @@ export interface ApplicationRecord {
   jobId: string
   employerId: string
   freelancerId: string
-  status: string
+  status: ApplicationStatus
   coverLetter: string
-  proposedRate: number
+  proposedRate: Ngwee
   rateType: string
   estimatedDays: number
   fitScore: number
@@ -50,7 +52,7 @@ export interface ApplicationRecord {
   freelancerName: string
   freelancerHeadline: string
   freelancerTrustScore: number
-  freelancerRate: number
+  freelancerRate: Ngwee
 }
 
 export interface HireRecord extends MarketplaceHire {
@@ -89,9 +91,6 @@ const hireRows = () =>
 
 const escrowRows = () =>
   getDatabase().prepare("SELECT * FROM escrows ORDER BY created_at DESC").all() as any[]
-
-const reviewRows = () =>
-  getDatabase().prepare("SELECT * FROM reviews ORDER BY created_at DESC").all() as any[]
 
 const disputeRows = () =>
   getDatabase().prepare("SELECT * FROM disputes ORDER BY created_at DESC").all() as any[]
@@ -150,7 +149,7 @@ function mapFreelancer(row: any, activities: ActivityItem[]): FreelancerProfile 
     location: row.location,
     currency: row.currency,
     trustScore: row.trust_score,
-    walletBalance: row.wallet_balance,
+    walletBalance: row.wallet_balance_ngwee,
     headline: row.headline ?? "Freelancer",
     bio: row.bio ?? "",
     skills: parseJson(row.skills_json, []),
@@ -160,7 +159,7 @@ function mapFreelancer(row: any, activities: ActivityItem[]): FreelancerProfile 
     jobCategories: parseJson(row.job_categories_json, []),
     preferredWorkModes: parseJson(row.preferred_work_modes_json, []),
     availability: row.availability ?? "open",
-    hourlyRate: row.hourly_rate ?? 0,
+    hourlyRate: row.hourly_rate_ngwee ?? 0,
     metrics: buildMetrics(row),
     trustHistory: parseJson<TrustTimelinePoint[]>(row.trust_history_json, []),
     earningsHistory: parseJson(row.earnings_history_json, []),
@@ -171,7 +170,7 @@ function mapFreelancer(row: any, activities: ActivityItem[]): FreelancerProfile 
       skills: row.skills_verification ?? "unverified",
       payments: row.payments_verification ?? "unverified",
     },
-    totalEarnings: row.total_earnings,
+    totalEarnings: row.total_earnings_ngwee,
     completedProjects: row.completed_projects,
     averageReview: row.average_review,
     averageResponseHours: row.average_response_hours,
@@ -187,11 +186,11 @@ function mapEmployer(row: any, openJobIds: string[]): EmployerProfile {
     location: row.location,
     currency: row.currency,
     trustScore: row.trust_score,
-    walletBalance: row.wallet_balance,
+    walletBalance: row.wallet_balance_ngwee,
     company: row.company ?? row.name,
     industry: row.industry ?? "General",
     contactName: row.contact_name ?? row.name,
-    monthlyHiringBudget: row.monthly_hiring_budget ?? 0,
+    monthlyHiringBudget: row.monthly_hiring_budget_ngwee ?? 0,
     openJobIds,
     hiresThisQuarter: row.hires_this_quarter,
     disputeRate: row.dispute_rate,
@@ -245,8 +244,8 @@ function mapJob(row: any, applicantIds: string[], counts?: { applications: numbe
     remote: fromSqlBoolean(row.remote),
     rateType: row.rate_type,
     status: row.status,
-    budgetMin: row.budget_min,
-    budgetMax: row.budget_max,
+    budgetMin: row.budget_min_ngwee,
+    budgetMax: row.budget_max_ngwee,
     currency: row.currency,
     description: row.description,
     postedLabel: relativeLabel(row.posted_at),
@@ -272,7 +271,7 @@ function mapEscrow(row: any): EscrowRecord {
     jobId: row.job_id,
     employerId: row.employer_id,
     freelancerId: row.freelancer_id,
-    amount: row.amount,
+    amount: row.amount_ngwee,
     currency: row.currency,
     status: row.status,
     holdReference: row.hold_reference,
@@ -401,7 +400,7 @@ function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<st
     freelancerId: row.freelancer_id,
     status: row.status,
     coverLetter: row.cover_letter,
-    proposedRate: row.proposed_rate,
+    proposedRate: row.proposed_rate_ngwee,
     rateType: row.rate_type,
     estimatedDays: row.estimated_days,
     fitScore: row.fit_score,
@@ -461,7 +460,7 @@ function hireRecord(
     employerId: row.employer_id,
     freelancerId: row.freelancer_id,
     status: row.status,
-    amount: row.amount,
+    amount: row.amount_ngwee,
     currency: row.currency,
     scopeSummary: row.scope_summary,
     completionSummary: row.completion_summary,
@@ -483,7 +482,7 @@ export function listEscrows() {
 }
 
 export function getEscrowByHireId(hireId: string) {
-  const row = escrowRows().find((escrow) => escrow.hire_id === hireId)
+  const row = getDatabase().prepare("SELECT * FROM escrows WHERE hire_id = ?").get(hireId)
   return row ? mapEscrow(row) : null
 }
 
@@ -517,9 +516,11 @@ export function getHireById(id: string) {
 }
 
 export function listReviewsForUser(userId: string): MarketplaceReview[] {
-  return reviewRows()
-    .filter((row) => row.subject_user_id === userId)
-    .map((row) => ({
+  const rows = getDatabase()
+    .prepare("SELECT * FROM reviews WHERE subject_user_id = ? ORDER BY created_at DESC")
+    .all(userId) as any[]
+
+  return rows.map((row) => ({
       id: row.id,
       hireId: row.hire_id,
       jobId: row.job_id,
@@ -573,8 +574,8 @@ export function listDisputes(): DisputeRecord[] {
     .filter((row): row is DisputeRecord => Boolean(row))
 }
 
-export function listDisputesForUser(userId: string) {
-  return listDisputes().filter((dispute) => dispute.openedByUserId === userId)
+export function getDisputeById(id: string) {
+  return listDisputes().find((dispute) => dispute.id === id) ?? null
 }
 
 export function listFraudFlags(): FraudFlag[] {
@@ -593,36 +594,27 @@ export function listFraudFlags(): FraudFlag[] {
 export function getWalletSnapshot(userId: string): WalletSnapshot {
   const user = userRowById(userId)
   if (!user) {
-    return { currency: "ZMW", balance: 0, heldBalance: 0, availableBalance: 0 }
+    return { currency: "ZMW", availableBalance: ngwee(0), heldBalance: ngwee(0) }
   }
   const heldBalance =
     ((getDatabase()
       .prepare(
         `
-          SELECT COALESCE(SUM(amount), 0) as total
+          SELECT COALESCE(SUM(amount_ngwee), 0) as total
           FROM escrows
           WHERE (employer_id = ? OR freelancer_id = ?)
             AND status IN ('LOCKED', 'DISPUTED')
         `,
       )
-      .get(userId, userId) as any)?.total as number | undefined) ?? 0
+      .get(userId, userId) as any)?.total as Ngwee | undefined) ?? ngwee(0)
 
   return {
     currency: user.currency,
-    balance: user.wallet_balance,
+    availableBalance: user.wallet_balance_ngwee,
     heldBalance,
-    availableBalance: Math.max(user.wallet_balance - heldBalance, 0),
   }
-}
-
-export function findWalletBalance(userId: string) {
-  return userRowById(userId)?.wallet_balance ?? 0
 }
 
 export function getPlatformSignals() {
   return platformSignals
-}
-
-export function getRawUserRowById(id: string) {
-  return userRowById(id)
 }

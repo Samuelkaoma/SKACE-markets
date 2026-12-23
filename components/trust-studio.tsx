@@ -23,6 +23,7 @@ import type { FreelancerOption } from "@/lib/server/marketplace-repository"
 import type { RecommendedJob, ScamResult, TrustMetrics } from "@/lib/types"
 import { useRiskAnalysis } from "@/hooks/useRiskAnalysis"
 import { useTrustScore } from "@/hooks/useTrustScore"
+import { formatMoney } from "@/lib/money"
 import { useWallet } from "@/hooks/useWallet"
 
 export function TrustStudio({
@@ -425,7 +426,7 @@ export function TrustStudio({
                     <div className="flex items-center justify-between rounded-xl bg-secondary/30 px-4 py-3">
                       <span>Remaining balance</span>
                       <span className="font-semibold text-foreground">
-                        K{lastEscrow.newBalance.toLocaleString()}
+                        {formatMoney(lastEscrow.newBalance)}
                       </span>
                     </div>
                     <p>{lastEscrow.releaseEta}</p>
@@ -485,8 +486,8 @@ export function TrustStudio({
                         <div>
                           <p className="text-sm font-semibold text-foreground">{job.title}</p>
                           <p className="text-sm text-muted-foreground">
-                            {job.company} · K{job.budgetMin.toLocaleString()} - K
-                            {job.budgetMax.toLocaleString()}
+                            {job.company} · {formatMoney(job.budgetMin)} -{" "}
+                            {formatMoney(job.budgetMax)}
                           </p>
                         </div>
                         <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { postJson } from "@/lib/client/api"
+import { formatMoney, toKwacha } from "@/lib/money"
 import type { EmployerDashboardSnapshot } from "@/lib/server/dashboard-service"
 
 const defaultJobForm = {
@@ -29,6 +30,11 @@ const defaultJobForm = {
   tools: "",
   experienceLevel: "mid",
 }
+
+type Application = EmployerDashboardSnapshot["applications"][number]
+
+const defaultScope = (application: Application) =>
+  `Deliver ${application.jobTitle} with weekly updates and a final handoff.`
 
 export function EmployerWorkspace({
   data,
@@ -70,7 +76,8 @@ export function EmployerWorkspace({
     }
   }
 
-  const handleHire = async (applicationId: string) => {
+  const handleHire = async (application: Application) => {
+    const applicationId = application.id
     setPendingAction(`hire-${applicationId}`)
     setStatusMessage(null)
     setError(null)
@@ -78,10 +85,9 @@ export function EmployerWorkspace({
     try {
       await postJson("/api/hires", {
         applicationId,
-        agreedAmount: hireAmounts[applicationId] ?? 0,
+        agreedAmount: hireAmounts[applicationId] ?? toKwacha(application.proposedRate),
         scopeSummary:
-          hireScopes[applicationId] ??
-          "Deliver the agreed scope with milestone updates and a clean handoff.",
+          hireScopes[applicationId] ?? defaultScope(application),
       })
       setStatusMessage("Application converted into an active hire.")
       router.refresh()
@@ -312,7 +318,7 @@ export function EmployerWorkspace({
               </p>
             </div>
             <div className="rounded-2xl border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-primary">
-              Wallet: {data.profile.walletBalance}
+              Wallet: {data.profile.availableBalance}
             </div>
           </div>
 
@@ -335,7 +341,7 @@ export function EmployerWorkspace({
                   <Input
                     type="number"
                     placeholder="Agreed amount"
-                    value={hireAmounts[application.id] ?? application.proposedRate}
+                    value={hireAmounts[application.id] ?? toKwacha(application.proposedRate)}
                     onChange={(event) =>
                       setHireAmounts((current) => ({
                         ...current,
@@ -351,7 +357,7 @@ export function EmployerWorkspace({
                   placeholder="Scope summary"
                   value={
                     hireScopes[application.id] ??
-                    `Deliver ${application.jobTitle} with weekly updates and a final handoff.`
+                    defaultScope(application)
                   }
                   onChange={(event) =>
                     setHireScopes((current) => ({
@@ -363,8 +369,8 @@ export function EmployerWorkspace({
 
                 <Button
                   className="mt-3"
-                  onClick={() => void handleHire(application.id)}
-                  disabled={pendingAction === `hire-${application.id}` || application.status === "hired"}
+                  onClick={() => void handleHire(application)}
+                  disabled={pendingAction === `hire-${application.id}` || !["applied", "shortlisted"].includes(application.status)}
                 >
                   {pendingAction === `hire-${application.id}` && (
                     <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -391,7 +397,7 @@ export function EmployerWorkspace({
                   <div>
                     <p className="text-sm font-semibold text-foreground">{hire.jobTitle}</p>
                     <p className="text-xs text-muted-foreground">
-                      {hire.freelancerName} · {hire.status} · {hire.amount.toLocaleString()} {hire.currency}
+                      {hire.freelancerName} · {hire.status} · {formatMoney(hire.amount)}
                     </p>
                   </div>
                   <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
@@ -414,8 +420,7 @@ export function EmployerWorkspace({
                   <Button
                     onClick={() => void handleReleaseEscrow(hire.id)}
                     disabled={
-                      !hire.escrow ||
-                      hire.escrow.status === "RELEASED" ||
+                      hire.escrow?.status !== "LOCKED" ||
                       pendingAction === `release-${hire.id}`
                     }
                   >
@@ -442,7 +447,7 @@ export function EmployerWorkspace({
                   variant="outline"
                   className="mt-3"
                   onClick={() => void handleDispute(hire.id)}
-                  disabled={hire.escrow?.status === "DISPUTED" || pendingAction === `dispute-${hire.id}`}
+                  disabled={hire.escrow?.status !== "LOCKED" || pendingAction === `dispute-${hire.id}`}
                 >
                   {pendingAction === `dispute-${hire.id}` && (
                     <LoaderCircle className="h-4 w-4 animate-spin" />

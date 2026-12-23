@@ -1,8 +1,12 @@
 import { getDatabase, createId, nowIso, toSqlBoolean } from "@/lib/server/database"
-import { getApplicationById, getEmployerById, getEscrowByHireId, getHireById, getJobById, listDisputes, listReviewsForUser } from "@/lib/server/marketplace-read-repository"
+import { getApplicationById, getEmployerById, getEscrowByHireId, getDisputeById, getHireById, getJobById, listReviewsForUser } from "@/lib/server/marketplace-read-repository"
+import { DomainError } from "@/lib/domain/errors"
+import type { Ngwee } from "@/lib/money"
 import type {
   ApplicationStatus,
+  EarningsPoint,
   EscrowStatus,
+  HireStatus,
   Job,
   RateType,
   TrustMetrics,
@@ -18,8 +22,8 @@ export interface NewJobInput {
   location: string
   workMode: WorkMode
   rateType: RateType
-  budgetMin: number
-  budgetMax: number
+  budgetMin: Ngwee
+  budgetMax: Ngwee
   currency: string
   description: string
   shiftHours: number | null
@@ -35,7 +39,7 @@ export interface NewApplicationInput {
   employerId: string
   freelancerId: string
   coverLetter: string
-  proposedRate: number
+  proposedRate: Ngwee
   rateType: RateType
   estimatedDays: number
   fitScore: number
@@ -46,7 +50,7 @@ export interface NewHireInput {
   applicationId: string
   employerId: string
   freelancerId: string
-  amount: number
+  amount: Ngwee
   currency: string
   scopeSummary: string
 }
@@ -56,7 +60,7 @@ export interface NewEscrowInput {
   jobId: string
   employerId: string
   freelancerId: string
-  amount: number
+  amount: Ngwee
   currency: string
   holdReference: string
   releaseEta: string
@@ -81,7 +85,7 @@ export interface NewReviewInput {
 
 export function createJob(input: NewJobInput) {
   const employer = getEmployerById(input.employerId)
-  if (!employer) throw new Error("Employer account was not found.")
+  if (!employer) throw new DomainError("not_found", "Employer account was not found.")
 
   const id = createId("job")
   const createdAt = nowIso()
@@ -91,7 +95,7 @@ export function createJob(input: NewJobInput) {
       `
         INSERT INTO jobs (
           id, employer_id, title, company, category, tags_json, location, work_mode, remote,
-          rate_type, status, budget_min, budget_max, currency, description, posted_at, views,
+          rate_type, status, budget_min_ngwee, budget_max_ngwee, currency, description, posted_at, views,
           applications, interviews, hires, shift_hours, requires_transport, requires_equipment,
           certifications_json, tools_json, experience_level, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -134,7 +138,7 @@ export function createApplication(input: NewApplicationInput) {
     .prepare(
       `
         INSERT INTO applications (
-          id, job_id, employer_id, freelancer_id, status, cover_letter, proposed_rate,
+          id, job_id, employer_id, freelancer_id, status, cover_letter, proposed_rate_ngwee,
           rate_type, estimated_days, fit_score, created_at, updated_at
         ) VALUES (?, ?, ?, ?, 'applied', ?, ?, ?, ?, ?, ?, ?)
       `,
@@ -180,7 +184,7 @@ export function createHire(input: NewHireInput) {
     .prepare(
       `
         INSERT INTO hires (
-          id, job_id, application_id, employer_id, freelancer_id, status, amount, currency,
+          id, job_id, application_id, employer_id, freelancer_id, status, amount_ngwee, currency,
           scope_summary, completion_summary, start_date, submitted_at, completed_at, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, NULL, ?, NULL, NULL, ?, ?)
       `,
@@ -202,7 +206,7 @@ export function createHire(input: NewHireInput) {
   return getHireById(id)
 }
 
-export function updateHireStatus(id: string, status: string, completionSummary?: string | null) {
+export function updateHireStatus(id: string, status: HireStatus, completionSummary?: string | null) {
   const timestamp = nowIso()
   const submittedAt = status === "submitted" ? timestamp : null
   const completedAt = status === "completed" ? timestamp : null
@@ -232,7 +236,7 @@ export function createEscrow(input: NewEscrowInput) {
     .prepare(
       `
         INSERT INTO escrows (
-          id, hire_id, job_id, employer_id, freelancer_id, amount, currency, status,
+          id, hire_id, job_id, employer_id, freelancer_id, amount_ngwee, currency, status,
           hold_reference, release_eta, message, dispute_reason, created_at, updated_at, released_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'LOCKED', ?, ?, ?, NULL, ?, ?, NULL)
       `,
@@ -255,23 +259,30 @@ export function createEscrow(input: NewEscrowInput) {
   return getEscrowByHireId(input.hireId)
 }
 
-export function updateEscrowStatus(hireId: string, status: EscrowStatus, disputeReason?: string | null) {
+/** Returns false when the escrow was not in the `from` state, so nothing was changed. */
+export function transitionEscrow(
+  id: string,
+  from: EscrowStatus,
+  to: EscrowStatus,
+  disputeReason?: string,
+) {
   const timestamp = nowIso()
+  const settledAt = to === "RELEASED" || to === "REFUNDED" ? timestamp : null
 
-  getDatabase()
+  const { changes } = getDatabase()
     .prepare(
       `
         UPDATE escrows
         SET status = ?,
             dispute_reason = COALESCE(?, dispute_reason),
             updated_at = ?,
-            released_at = CASE WHEN ? = 'RELEASED' THEN ? ELSE released_at END
-        WHERE hire_id = ?
+            released_at = COALESCE(?, released_at)
+        WHERE id = ? AND status = ?
       `,
     )
-    .run(status, disputeReason ?? null, timestamp, status, timestamp, hireId)
+    .run(to, disputeReason ?? null, timestamp, settledAt, id, from)
 
-  return getEscrowByHireId(hireId)
+  return changes === 1
 }
 
 export function createDispute(input: NewDisputeInput) {
@@ -288,23 +299,24 @@ export function createDispute(input: NewDisputeInput) {
     )
     .run(id, input.escrowId, input.hireId, input.openedByUserId, input.reason, createdAt)
 
-  return listDisputes().find((dispute) => dispute.id === id) ?? null
+  return getDisputeById(id)
 }
 
-export function resolveDispute(disputeId: string, resolution: string) {
-  getDatabase()
+/** Returns false when the dispute was already resolved. */
+export function closeDispute(disputeId: string, resolution: string) {
+  const { changes } = getDatabase()
     .prepare(
       `
         UPDATE disputes
         SET status = 'RESOLVED',
             resolution = ?,
             resolved_at = ?
-        WHERE id = ?
+        WHERE id = ? AND status <> 'RESOLVED'
       `,
     )
     .run(resolution, nowIso(), disputeId)
 
-  return listDisputes().find((dispute) => dispute.id === disputeId) ?? null
+  return changes === 1
 }
 
 export function createReview(input: NewReviewInput) {
@@ -354,16 +366,34 @@ export function addTrustEvent(userId: string, type: string, effect: number, note
     .run(createId("trust"), userId, type, effect, note, nowIso())
 }
 
-export function updateUserWalletBalance(userId: string, walletBalance: number) {
-  getDatabase()
-    .prepare("UPDATE users SET wallet_balance = ?, updated_at = ? WHERE id = ?")
-    .run(walletBalance, nowIso(), userId)
+export function creditWallet(userId: string, amount: Ngwee) {
+  const { changes } = getDatabase()
+    .prepare(
+      "UPDATE users SET wallet_balance_ngwee = wallet_balance_ngwee + ?, updated_at = ? WHERE id = ?",
+    )
+    .run(amount, nowIso(), userId)
+
+  if (changes !== 1) throw new DomainError("not_found", "Wallet was not found.")
+}
+
+/** Returns false, and takes nothing, when the balance is too low. */
+export function tryDebitWallet(userId: string, amount: Ngwee) {
+  const { changes } = getDatabase()
+    .prepare(
+      `
+        UPDATE users
+        SET wallet_balance_ngwee = wallet_balance_ngwee - ?, updated_at = ?
+        WHERE id = ? AND wallet_balance_ngwee >= ?
+      `,
+    )
+    .run(amount, nowIso(), userId, amount)
+
+  return changes === 1
 }
 
 export function updateEmployerSignals(
   employerId: string,
   updates: {
-    walletBalance?: number
     weeklyApplications?: number[]
     hiresThisQuarter?: number
     disputeRate?: number
@@ -376,8 +406,7 @@ export function updateEmployerSignals(
     .prepare(
       `
         UPDATE users
-        SET wallet_balance = ?,
-            weekly_applications_json = ?,
+        SET weekly_applications_json = ?,
             hires_this_quarter = ?,
             dispute_rate = ?,
             updated_at = ?
@@ -385,7 +414,6 @@ export function updateEmployerSignals(
       `,
     )
     .run(
-      updates.walletBalance ?? row.wallet_balance,
       JSON.stringify(updates.weeklyApplications ?? JSON.parse(row.weekly_applications_json ?? "[]")),
       updates.hiresThisQuarter ?? row.hires_this_quarter,
       updates.disputeRate ?? row.dispute_rate,
@@ -399,13 +427,12 @@ export function updateFreelancerProfileState(
   state: {
     trustScore: number
     metrics: TrustMetrics
-    walletBalance: number
-    totalEarnings: number
+    totalEarnings: Ngwee
     completedProjects: number
     averageReview: number
     averageResponseHours: number
     trustHistory: TrustTimelinePoint[]
-    earningsHistory: { period: string; amount: number }[]
+    earningsHistory: EarningsPoint[]
   },
 ) {
   getDatabase()
@@ -413,8 +440,7 @@ export function updateFreelancerProfileState(
       `
         UPDATE users
         SET trust_score = ?,
-            wallet_balance = ?,
-            total_earnings = ?,
+            total_earnings_ngwee = ?,
             completed_projects = ?,
             average_review = ?,
             average_response_hours = ?,
@@ -431,7 +457,6 @@ export function updateFreelancerProfileState(
     )
     .run(
       state.trustScore,
-      state.walletBalance,
       state.totalEarnings,
       state.completedProjects,
       state.averageReview,

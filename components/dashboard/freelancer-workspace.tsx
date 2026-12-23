@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { GlassCard } from "@/components/glass-card"
 import { postJson } from "@/lib/client/api"
+import { formatMoney, toKwacha } from "@/lib/money"
 import type { FreelancerDashboardSnapshot } from "@/lib/server/dashboard-service"
 
 export function FreelancerWorkspace({
@@ -23,7 +24,9 @@ export function FreelancerWorkspace({
   const [coverLetter, setCoverLetter] = useState(
     "I can deliver this work with clear communication, milestone updates, and documented handoff notes.",
   )
-  const [proposedRate, setProposedRate] = useState(0)
+  const [proposedRate, setProposedRate] = useState(() =>
+    data.jobRecommendations[0] ? toKwacha(data.jobRecommendations[0].budgetMin) : 0,
+  )
   const [estimatedDays, setEstimatedDays] = useState(7)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -125,7 +128,7 @@ export function FreelancerWorkspace({
               type="button"
               onClick={() => {
                 setSelectedJobId(job.id)
-                setProposedRate(Math.max(1, Math.round(job.budgetMin)))
+                setProposedRate(toKwacha(job.budgetMin))
               }}
               className={`w-full rounded-2xl border px-4 py-3 text-left transition-colors ${
                 selectedJobId === job.id
@@ -205,7 +208,7 @@ export function FreelancerWorkspace({
                   <div>
                     <p className="text-sm font-semibold text-foreground">{hire.jobTitle}</p>
                     <p className="text-xs text-muted-foreground">
-                      {hire.company} · {hire.status} · {hire.amount.toLocaleString()} {hire.currency}
+                      {hire.company} · {hire.status} · {formatMoney(hire.amount)}
                     </p>
                   </div>
                   <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
@@ -256,7 +259,7 @@ export function FreelancerWorkspace({
                   variant="outline"
                   className="mt-3"
                   onClick={() => void handleOpenDispute(hire.id)}
-                  disabled={pendingAction === `dispute-${hire.id}` || hire.escrow?.status === "DISPUTED"}
+                  disabled={pendingAction === `dispute-${hire.id}` || hire.escrow?.status !== "LOCKED"}
                 >
                   {pendingAction === `dispute-${hire.id}` && (
                     <LoaderCircle className="h-4 w-4 animate-spin" />

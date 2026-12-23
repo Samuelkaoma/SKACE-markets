@@ -1,3 +1,5 @@
+import type { Ngwee } from "@/lib/money"
+
 export const USER_ROLES = ["freelancer", "employer", "admin"] as const
 export const JOB_CATEGORIES = [
   "digital",
@@ -16,7 +18,7 @@ export const APPLICATION_STATUSES = [
   "withdrawn",
 ] as const
 export const HIRE_STATUSES = ["active", "submitted", "completed", "cancelled"] as const
-export const ESCROW_STATUSES = ["PENDING", "LOCKED", "RELEASED", "DISPUTED"] as const
+export const ESCROW_STATUSES = ["PENDING", "LOCKED", "RELEASED", "REFUNDED", "DISPUTED"] as const
 export const DISPUTE_STATUSES = ["OPEN", "UNDER_REVIEW", "RESOLVED"] as const
 
 export type UserRole = (typeof USER_ROLES)[number]
@@ -63,7 +65,7 @@ export interface UserProfile {
   location: string
   currency: string
   trustScore: number
-  walletBalance: number
+  walletBalance: Ngwee
 }
 
 export interface TrustTimelinePoint {
@@ -73,7 +75,7 @@ export interface TrustTimelinePoint {
 
 export interface EarningsPoint {
   period: string
-  amount: number
+  amount: Ngwee
 }
 
 export interface ActivityItem {
@@ -102,8 +104,8 @@ export interface Job {
   remote: boolean
   rateType: RateType
   status: JobStatus
-  budgetMin: number
-  budgetMax: number
+  budgetMin: Ngwee
+  budgetMax: Ngwee
   currency: string
   description: string
   postedLabel: string
@@ -137,7 +139,7 @@ export interface FreelancerProfile extends UserProfile {
   jobCategories: JobCategory[]
   preferredWorkModes: WorkMode[]
   availability: AvailabilityState
-  hourlyRate: number
+  hourlyRate: Ngwee
   metrics: TrustMetrics
   trustHistory: TrustTimelinePoint[]
   earningsHistory: EarningsPoint[]
@@ -148,7 +150,7 @@ export interface FreelancerProfile extends UserProfile {
     skills: VerificationState
     payments: VerificationState
   }
-  totalEarnings: number
+  totalEarnings: Ngwee
   completedProjects: number
   averageReview: number
   averageResponseHours: number
@@ -159,7 +161,7 @@ export interface EmployerProfile extends UserProfile {
   company: string
   industry: string
   contactName: string
-  monthlyHiringBudget: number
+  monthlyHiringBudget: Ngwee
   openJobIds: string[]
   hiresThisQuarter: number
   disputeRate: number
@@ -178,9 +180,9 @@ export interface AdminProfile extends UserProfile {
 
 export interface WalletSnapshot {
   currency: string
-  balance: number
-  heldBalance: number
-  availableBalance: number
+  /** Free to spend. Money moved into escrow has already left this figure. */
+  availableBalance: Ngwee
+  heldBalance: Ngwee
 }
 
 export interface JobApplication {
@@ -190,7 +192,7 @@ export interface JobApplication {
   freelancerId: string
   status: ApplicationStatus
   coverLetter: string
-  proposedRate: number
+  proposedRate: Ngwee
   rateType: RateType
   estimatedDays: number
   fitScore: number
@@ -205,7 +207,7 @@ export interface MarketplaceHire {
   employerId: string
   freelancerId: string
   status: HireStatus
-  amount: number
+  amount: Ngwee
   currency: string
   scopeSummary: string
   completionSummary: string | null
@@ -222,7 +224,7 @@ export interface EscrowRecord {
   jobId: string
   employerId: string
   freelancerId: string
-  amount: number
+  amount: Ngwee
   currency: string
   status: EscrowStatus
   holdReference: string
@@ -294,8 +296,8 @@ export interface DemoAccount extends SessionUser {
 
 export interface EscrowSimulationResult {
   success: true
-  amount: number
-  newBalance: number
+  amount: Ngwee
+  newBalance: Ngwee
   escrowStatus: EscrowStatus
   holdReference: string
   releaseEta: string

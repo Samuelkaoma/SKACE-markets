@@ -2,10 +2,11 @@ import { NextResponse } from "next/server"
 
 import { clearSessionCookie } from "@/lib/server/auth"
 import { resetMarketplaceData } from "@/lib/server/marketplace-repository"
-import { withErrorBoundary } from "@/lib/server/api"
+import { requireApiSession, withErrorBoundary } from "@/lib/server/api"
 
 export async function POST() {
   return withErrorBoundary(async () => {
+    await requireApiSession("admin")
     resetMarketplaceData()
     const response = NextResponse.json({
       success: true,

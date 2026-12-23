@@ -112,7 +112,7 @@ export function AdminWorkspace({
                 <div className="mt-3 flex flex-wrap gap-3">
                   <Button
                     onClick={() => void resolveDispute(dispute.id, "release")}
-                    disabled={pendingAction === `release-${dispute.id}`}
+                    disabled={dispute.status === "RESOLVED" || pendingAction === `release-${dispute.id}`}
                   >
                     {pendingAction === `release-${dispute.id}` && (
                       <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -123,7 +123,7 @@ export function AdminWorkspace({
                   <Button
                     variant="outline"
                     onClick={() => void resolveDispute(dispute.id, "refund")}
-                    disabled={pendingAction === `refund-${dispute.id}`}
+                    disabled={dispute.status === "RESOLVED" || pendingAction === `refund-${dispute.id}`}
                   >
                     {pendingAction === `refund-${dispute.id}` && (
                       <LoaderCircle className="h-4 w-4 animate-spin" />

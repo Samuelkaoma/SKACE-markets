@@ -2,172 +2,213 @@ import { format } from "date-fns"
 
 import { rankJobsForUser } from "@/lib/ai/recommendationEngine"
 import { calculateTrustScore } from "@/lib/ai/trustScore"
-import { simulateEscrowLock } from "@/lib/finance/escrowEngine"
+import { ensure } from "@/lib/domain/errors"
+import { createEscrowHold } from "@/lib/finance/escrowEngine"
+import { formatMoney, sumMoney, type Ngwee } from "@/lib/money"
 import { inTransaction } from "@/lib/server/database"
 import {
   addActivityLog,
   addTrustEvent,
+  closeDispute,
   createApplication,
   createDispute,
   createEscrow,
   createHire,
   createJob,
   createReview,
+  creditWallet,
   getApplicationById,
+  getDisputeById,
   getEmployerById,
   getEscrowByHireId,
   getFreelancerById,
   getHireById,
   getJobById,
-  listDisputes,
   listReviewsForUser,
+  transitionEscrow,
+  tryDebitWallet,
   updateApplicationStatus,
   updateEmployerSignals,
-  updateEscrowStatus,
   updateFreelancerProfileState,
   updateHireStatus,
   updateJobStatus,
-  updateUserWalletBalance,
+  type HireRecord,
   type NewApplicationInput,
-  type NewDisputeInput,
-  type NewHireInput,
   type NewJobInput,
-  type NewReviewInput,
 } from "@/lib/server/marketplace-repository"
-import type { EarningsPoint, TrustMetrics, TrustTimelinePoint } from "@/lib/types"
+import type {
+  EarningsPoint,
+  EscrowRecord,
+  EscrowStatus,
+  TrustMetrics,
+  TrustTimelinePoint,
+  UserRole,
+} from "@/lib/types"
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value))
+export interface Actor {
+  id: string
+  role: UserRole
+}
+
+const HISTORY_LENGTH = 6
 
 function currentMonthLabel() {
   return format(new Date(), "MMM")
 }
 
-function bumpTrustHistory(history: TrustTimelinePoint[], score: number) {
-  const month = currentMonthLabel()
-  const existing = history.find((point) => point.period === month)
+function recordTrustPoint(history: TrustTimelinePoint[], score: number) {
+  const period = currentMonthLabel()
+  const last = history.at(-1)
 
-  if (existing) {
-    return history.map((point) => (point.period === month ? { ...point, score } : point))
-  }
-
-  return [...history.slice(-5), { period: month, score }]
+  return last?.period === period
+    ? [...history.slice(0, -1), { period, score }]
+    : [...history, { period, score }].slice(-HISTORY_LENGTH)
 }
 
-function bumpEarningsHistory(history: EarningsPoint[], amount: number) {
-  const month = currentMonthLabel()
-  const existing = history.find((point) => point.period === month)
+function recordEarnings(history: EarningsPoint[], amount: Ngwee) {
+  const period = currentMonthLabel()
+  const last = history.at(-1)
 
-  if (existing) {
-    return history.map((point) =>
-      point.period === month ? { ...point, amount: point.amount + amount } : point,
-    )
-  }
-
-  return [...history.slice(-5), { period: month, amount }]
+  return last?.period === period
+    ? [...history.slice(0, -1), { period, amount: sumMoney([last.amount, amount]) }]
+    : [...history, { period, amount }].slice(-HISTORY_LENGTH)
 }
 
 function incrementWeeklyApplications(weeklyApplications: number[]) {
-  if (weeklyApplications.length === 0) {
-    return [1]
-  }
-
-  return weeklyApplications.map((count, index) =>
-    index === weeklyApplications.length - 1 ? count + 1 : count,
-  )
+  return weeklyApplications.length === 0
+    ? [1]
+    : [...weeklyApplications.slice(0, -1), weeklyApplications[weeklyApplications.length - 1] + 1]
 }
 
-function applyFreelancerDelta(
+/**
+ * The only place a freelancer's reputation changes. The score always comes from the
+ * metrics, so it can be explained, and the trust event records the real movement.
+ */
+function recordFreelancerOutcome(
   freelancerId: string,
-  delta: {
-    walletDelta?: number
-    earningsDelta?: number
-    completedProject?: boolean
-    reviewRating?: number
-    forumActivityDelta?: number
-    reportDelta?: number
-    manualTrustDelta?: number
+  outcome: {
+    event: string
+    note: string
+    earned?: Ngwee
+    rating?: number
+    reported?: boolean
   },
 ) {
   const freelancer = getFreelancerById(freelancerId)
+  ensure(freelancer, "not_found", "Freelancer profile was not found.")
 
-  if (!freelancer) {
-    throw new Error("Freelancer profile was not found.")
-  }
+  const completed = outcome.earned !== undefined
+  const previousProjects = freelancer.completedProjects
+  const completedProjects = previousProjects + (completed ? 1 : 0)
 
-  const completedProjects = freelancer.completedProjects + (delta.completedProject ? 1 : 0)
-  const historicalCompleted = Math.max(freelancer.completedProjects, 1)
-  const completedEstimate = freelancer.metrics.completionRate * historicalCompleted
+  // A review always follows a completed hire, which is already in the project count.
+  const averageReview =
+    outcome.rating === undefined
+      ? freelancer.averageReview
+      : (freelancer.averageReview * Math.max(previousProjects - 1, 0) + outcome.rating) /
+        Math.max(previousProjects, 1)
 
   const metrics: TrustMetrics = {
-    completionRate: clamp(
-      (completedEstimate + (delta.completedProject ? 1 : 0)) /
-        Math.max(completedProjects, 1),
-      0,
-      1,
-    ),
-    peerReviewAvg:
-      delta.reviewRating !== undefined
-        ? clamp(
-            (freelancer.averageReview * historicalCompleted + delta.reviewRating) /
-              Math.max(historicalCompleted + 1, 1),
-            0,
-            5,
-          )
-        : freelancer.metrics.peerReviewAvg,
-    forumActivity: clamp(
-      freelancer.metrics.forumActivity + (delta.forumActivityDelta ?? 0),
-      0,
-      500,
-    ),
-    responseTimeMin: freelancer.metrics.responseTimeMin,
-    reportCount: Math.max(freelancer.metrics.reportCount + (delta.reportDelta ?? 0), 0),
+    ...freelancer.metrics,
+    completionRate: completed
+      ? (freelancer.metrics.completionRate * previousProjects + 1) / completedProjects
+      : freelancer.metrics.completionRate,
+    peerReviewAvg: outcome.rating === undefined ? freelancer.metrics.peerReviewAvg : averageReview,
+    reportCount: freelancer.metrics.reportCount + (outcome.reported ? 1 : 0),
   }
 
-  const averageReview =
-    delta.reviewRating !== undefined
-      ? clamp(
-          (freelancer.averageReview * historicalCompleted + delta.reviewRating) /
-            Math.max(historicalCompleted + 1, 1),
-          0,
-          5,
-        )
-      : freelancer.averageReview
-
-  const trustScore = clamp(
-    calculateTrustScore(metrics) + (delta.manualTrustDelta ?? 0),
-    0,
-    100,
-  )
+  const trustScore = calculateTrustScore(metrics)
 
   updateFreelancerProfileState(freelancerId, {
-    trustScore: Math.round(trustScore),
+    trustScore,
     metrics,
-    walletBalance: freelancer.walletBalance + (delta.walletDelta ?? 0),
-    totalEarnings: freelancer.totalEarnings + (delta.earningsDelta ?? 0),
+    totalEarnings: completed
+      ? sumMoney([freelancer.totalEarnings, outcome.earned!])
+      : freelancer.totalEarnings,
     completedProjects,
     averageReview,
     averageResponseHours: freelancer.averageResponseHours,
-    trustHistory: bumpTrustHistory(freelancer.trustHistory, Math.round(trustScore)),
-    earningsHistory:
-      delta.earningsDelta && delta.earningsDelta > 0
-        ? bumpEarningsHistory(freelancer.earningsHistory, delta.earningsDelta)
-        : freelancer.earningsHistory,
+    trustHistory: recordTrustPoint(freelancer.trustHistory, trustScore),
+    earningsHistory: completed
+      ? recordEarnings(freelancer.earningsHistory, outcome.earned!)
+      : freelancer.earningsHistory,
   })
+
+  addTrustEvent(freelancerId, outcome.event, trustScore - freelancer.trustScore, outcome.note)
+}
+
+function requireHire(hireId: string) {
+  const hire = getHireById(hireId)
+  ensure(hire, "not_found", "Hire record was not found.")
+  return hire
+}
+
+function requireEscrow(hireId: string) {
+  const escrow = getEscrowByHireId(hireId)
+  ensure(escrow, "not_found", "This hire has no funded escrow.")
+  return escrow
+}
+
+/** Moves the escrow only if it is still in the state we expect, so it can settle once. */
+function moveEscrow(
+  escrow: EscrowRecord,
+  from: EscrowStatus,
+  to: EscrowStatus,
+  disputeReason?: string,
+) {
+  ensure(
+    transitionEscrow(escrow.id, from, to, disputeReason),
+    "conflict",
+    `This escrow is ${escrow.status.toLowerCase()}, so that action is no longer possible.`,
+  )
+}
+
+function payFreelancer(hire: HireRecord, escrow: EscrowRecord, from: EscrowStatus, event: string, note: string) {
+  moveEscrow(escrow, from, "RELEASED")
+  creditWallet(hire.freelancerId, escrow.amount)
+  updateHireStatus(hire.id, "completed")
+  updateJobStatus(hire.jobId, "completed")
+  recordFreelancerOutcome(hire.freelancerId, { event, note, earned: escrow.amount })
+
+  addActivityLog(
+    hire.freelancerId,
+    "Escrow released",
+    `${formatMoney(escrow.amount)} settled for ${hire.jobTitle}`,
+    "ESCROW",
+  )
+  addActivityLog(
+    hire.employerId,
+    "Released protected funds",
+    `Completed payout for ${hire.jobTitle}`,
+    "ESCROW",
+  )
+}
+
+function refundEmployer(hire: HireRecord, escrow: EscrowRecord, note: string) {
+  moveEscrow(escrow, "DISPUTED", "REFUNDED")
+  creditWallet(hire.employerId, escrow.amount)
+  updateHireStatus(hire.id, "cancelled")
+  updateJobStatus(hire.jobId, "open")
+  recordFreelancerOutcome(hire.freelancerId, { event: "DISPUTE_REFUND", note, reported: true })
+
+  for (const userId of [hire.employerId, hire.freelancerId]) {
+    addActivityLog(
+      userId,
+      "Escrow refunded",
+      `${formatMoney(escrow.amount)} returned to the employer for ${hire.jobTitle}`,
+      "ESCROW",
+    )
+  }
 }
 
 export function createMarketplaceJob(input: NewJobInput) {
   return inTransaction(() => {
     const job = createJob(input)
 
-    if (!job) {
-      throw new Error("Job could not be created.")
-    }
-
     addActivityLog(
       input.employerId,
       "Posted a new role",
-      `${job.title} is now live on the marketplace`,
+      `${input.title} is now live on the marketplace`,
       "HIRING",
     )
 
@@ -182,55 +223,47 @@ export function applyToMarketplaceJob(
     const freelancer = getFreelancerById(input.freelancerId)
     const job = getJobById(input.jobId)
 
-    if (!freelancer || !job) {
-      throw new Error("The freelancer or job could not be found.")
-    }
+    ensure(freelancer, "not_found", "Freelancer profile was not found.")
+    ensure(job, "not_found", "Job was not found.")
+    ensure(job.status === "open", "conflict", "Only open jobs can receive new applications.")
+    ensure(
+      !job.applicantIds.includes(freelancer.id),
+      "conflict",
+      "You have already applied to this job.",
+    )
 
-    if (job.status !== "open") {
-      throw new Error("Only open jobs can receive new applications.")
-    }
-
-    const fitScore =
-      rankJobsForUser(freelancer.skills, freelancer.location, [job], freelancer.trustScore)[0]
-        ?.matchScore ?? 70
+    const [ranked] = rankJobsForUser(
+      freelancer.skills,
+      freelancer.location,
+      [job],
+      freelancer.trustScore,
+    )
 
     const application = createApplication({
-      jobId: job.id,
+      ...input,
       employerId: job.employerId,
-      freelancerId: freelancer.id,
-      coverLetter: input.coverLetter,
-      proposedRate: input.proposedRate,
       rateType: job.rateType,
-      estimatedDays: input.estimatedDays,
-      fitScore,
+      fitScore: ranked.matchScore,
     })
 
     const employer = getEmployerById(job.employerId)
+    ensure(employer, "not_found", "Employer profile was not found.")
 
-    if (employer) {
-      updateEmployerSignals(employer.id, {
-        weeklyApplications: incrementWeeklyApplications(employer.weeklyApplications),
-      })
-      addActivityLog(
-        employer.id,
-        "Received a new application",
-        `${freelancer.name} applied to ${job.title}`,
-        "HIRING",
-      )
-    }
-
+    updateEmployerSignals(employer.id, {
+      weeklyApplications: incrementWeeklyApplications(employer.weeklyApplications),
+    })
+    addActivityLog(
+      employer.id,
+      "Received a new application",
+      `${freelancer.name} applied to ${job.title}`,
+      "HIRING",
+    )
     addActivityLog(
       freelancer.id,
       "Applied to a role",
       `Submitted a proposal for ${job.title}`,
       "APPLICATION",
     )
-
-    addTrustEvent(freelancer.id, "APPLICATION_SUBMITTED", 1, `Applied to ${job.title}`)
-    applyFreelancerDelta(freelancer.id, {
-      forumActivityDelta: 1,
-      manualTrustDelta: 1,
-    })
 
     return application
   })
@@ -239,42 +272,42 @@ export function applyToMarketplaceJob(
 export function hireMarketplaceApplication(input: {
   applicationId: string
   employerId: string
-  agreedAmount: number
+  agreedAmount: Ngwee
   scopeSummary: string
 }) {
   return inTransaction(() => {
     const application = getApplicationById(input.applicationId)
-
-    if (!application) {
-      throw new Error("Application was not found.")
-    }
-
-    if (application.employerId !== input.employerId) {
-      throw new Error("Only the owning employer can hire from this application.")
-    }
+    ensure(application, "not_found", "Application was not found.")
+    ensure(
+      application.employerId === input.employerId,
+      "forbidden",
+      "Only the owning employer can hire from this application.",
+    )
+    ensure(
+      application.status === "applied" || application.status === "shortlisted",
+      "conflict",
+      `This application is already ${application.status}.`,
+    )
 
     const job = getJobById(application.jobId)
     const employer = getEmployerById(input.employerId)
-
-    if (!job || !employer) {
-      throw new Error("The job or employer record could not be found.")
-    }
+    ensure(job, "not_found", "Job was not found.")
+    ensure(employer, "not_found", "Employer profile was not found.")
+    ensure(job.status === "open", "conflict", "This job is no longer open for hiring.")
 
     const hire = createHire({
-      jobId: application.jobId,
+      jobId: job.id,
       applicationId: application.id,
-      employerId: input.employerId,
+      employerId: employer.id,
       freelancerId: application.freelancerId,
       amount: input.agreedAmount,
       currency: job.currency,
       scopeSummary: input.scopeSummary,
-    } satisfies NewHireInput)
+    })
 
     updateApplicationStatus(application.id, "hired")
     updateJobStatus(job.id, "in_progress")
-    updateEmployerSignals(employer.id, {
-      hiresThisQuarter: employer.hiresThisQuarter + 1,
-    })
+    updateEmployerSignals(employer.id, { hiresThisQuarter: employer.hiresThisQuarter + 1 })
 
     addActivityLog(
       employer.id,
@@ -282,18 +315,7 @@ export function hireMarketplaceApplication(input: {
       `Moved ${application.freelancerName} into an active hire for ${job.title}`,
       "HIRING",
     )
-    addActivityLog(
-      application.freelancerId,
-      "Won a job",
-      `Accepted for ${job.title}`,
-      "HIRING",
-    )
-
-    addTrustEvent(application.freelancerId, "HIRED", 2, `Hired for ${job.title}`)
-    applyFreelancerDelta(application.freelancerId, {
-      forumActivityDelta: 1,
-      manualTrustDelta: 2,
-    })
+    addActivityLog(application.freelancerId, "Won a job", `Accepted for ${job.title}`, "HIRING")
 
     return hire
   })
@@ -301,30 +323,25 @@ export function hireMarketplaceApplication(input: {
 
 export function fundHireEscrow(input: { hireId: string; employerId: string }) {
   return inTransaction(() => {
-    const hire = getHireById(input.hireId)
+    const hire = requireHire(input.hireId)
+    ensure(
+      hire.employerId === input.employerId,
+      "forbidden",
+      "Only the hiring employer can fund this escrow.",
+    )
+    ensure(
+      hire.status === "active" || hire.status === "submitted",
+      "conflict",
+      `This hire is ${hire.status} and cannot be funded.`,
+    )
+    ensure(!getEscrowByHireId(hire.id), "conflict", "Escrow is already funded for this hire.")
+    ensure(
+      tryDebitWallet(hire.employerId, hire.amount),
+      "rejected",
+      "Insufficient Kwacha balance in SKACE Wallet.",
+    )
 
-    if (!hire) {
-      throw new Error("Hire record was not found.")
-    }
-
-    if (hire.employerId !== input.employerId) {
-      throw new Error("Only the hiring employer can fund this escrow.")
-    }
-
-    if (getEscrowByHireId(hire.id)) {
-      throw new Error("Escrow is already funded for this hire.")
-    }
-
-    const employer = getEmployerById(input.employerId)
-
-    if (!employer) {
-      throw new Error("Employer profile was not found.")
-    }
-
-    const escrowLock = simulateEscrowLock(hire.amount, employer.walletBalance)
-
-    updateUserWalletBalance(employer.id, escrowLock.newBalance)
-
+    const hold = createEscrowHold(hire.amount)
     const escrow = createEscrow({
       hireId: hire.id,
       jobId: hire.jobId,
@@ -332,15 +349,13 @@ export function fundHireEscrow(input: { hireId: string; employerId: string }) {
       freelancerId: hire.freelancerId,
       amount: hire.amount,
       currency: hire.currency,
-      holdReference: escrowLock.holdReference,
-      releaseEta: escrowLock.releaseEta,
-      message: escrowLock.message,
+      ...hold,
     })
 
     addActivityLog(
-      employer.id,
+      hire.employerId,
       "Funded escrow",
-      `${escrow?.holdReference ?? "Escrow"} is now protecting ${hire.jobTitle}`,
+      `${hold.holdReference} is now protecting ${hire.jobTitle}`,
       "ESCROW",
     )
     addActivityLog(
@@ -360,19 +375,13 @@ export function submitHireWork(input: {
   completionSummary: string
 }) {
   return inTransaction(() => {
-    const hire = getHireById(input.hireId)
-
-    if (!hire) {
-      throw new Error("Hire record was not found.")
-    }
-
-    if (hire.freelancerId !== input.freelancerId) {
-      throw new Error("Only the assigned freelancer can submit this work.")
-    }
-
-    if (hire.status !== "active") {
-      throw new Error("Only active hires can be submitted for approval.")
-    }
+    const hire = requireHire(input.hireId)
+    ensure(
+      hire.freelancerId === input.freelancerId,
+      "forbidden",
+      "Only the assigned freelancer can submit this work.",
+    )
+    ensure(hire.status === "active", "conflict", "Only active hires can be submitted for approval.")
 
     const updated = updateHireStatus(hire.id, "submitted", input.completionSummary)
 
@@ -393,96 +402,55 @@ export function submitHireWork(input: {
   })
 }
 
-export function releaseHireEscrow(input: { hireId: string; actorId: string }) {
+/** Normal payout. A disputed escrow can only be settled by resolving its dispute. */
+export function releaseHireEscrow(input: { hireId: string; actor: Actor }) {
   return inTransaction(() => {
-    const hire = getHireById(input.hireId)
-    const escrow = getEscrowByHireId(input.hireId)
-
-    if (!hire || !escrow) {
-      throw new Error("The hire or escrow record was not found.")
-    }
-
-    if (hire.employerId !== input.actorId && input.actorId !== "admin-001") {
-      throw new Error("Only the employer or an admin can release this escrow.")
-    }
-
-    if (escrow.status !== "LOCKED" && escrow.status !== "DISPUTED") {
-      throw new Error("Only protected escrows can be released.")
-    }
-
-    updateEscrowStatus(hire.id, "RELEASED")
-    updateHireStatus(hire.id, "completed")
-    applyFreelancerDelta(hire.freelancerId, {
-      walletDelta: escrow.amount,
-      earningsDelta: escrow.amount,
-      completedProject: true,
-      forumActivityDelta: 2,
-      manualTrustDelta: 4,
-    })
-
-    addActivityLog(
-      hire.freelancerId,
-      "Escrow released",
-      `${escrow.amount.toLocaleString()} ${escrow.currency} settled for ${hire.jobTitle}`,
-      "ESCROW",
-    )
-    addActivityLog(
-      hire.employerId,
-      "Released protected funds",
-      `Completed payout for ${hire.jobTitle}`,
-      "ESCROW",
+    const hire = requireHire(input.hireId)
+    ensure(
+      input.actor.role === "admin" || hire.employerId === input.actor.id,
+      "forbidden",
+      "Only the employer or an admin can release this escrow.",
     )
 
-    addTrustEvent(hire.freelancerId, "ESCROW_RELEASED", 4, `Escrow released for ${hire.jobTitle}`)
+    payFreelancer(
+      hire,
+      requireEscrow(hire.id),
+      "LOCKED",
+      "ESCROW_RELEASED",
+      `Escrow released for ${hire.jobTitle}`,
+    )
+
     return getEscrowByHireId(hire.id)
   })
 }
 
 export function openHireDispute(input: { hireId: string; openedByUserId: string; reason: string }) {
   return inTransaction(() => {
-    const hire = getHireById(input.hireId)
-    const escrow = getEscrowByHireId(input.hireId)
+    const hire = requireHire(input.hireId)
+    ensure(
+      input.openedByUserId === hire.employerId || input.openedByUserId === hire.freelancerId,
+      "forbidden",
+      "Only participants in the hire can open a dispute.",
+    )
 
-    if (!hire || !escrow) {
-      throw new Error("The hire or escrow record was not found.")
-    }
+    const escrow = requireEscrow(hire.id)
+    moveEscrow(escrow, "LOCKED", "DISPUTED", input.reason)
 
-    if (hire.employerId !== input.openedByUserId && hire.freelancerId !== input.openedByUserId) {
-      throw new Error("Only participants in the hire can open a dispute.")
-    }
-
-    if (escrow.status === "DISPUTED") {
-      throw new Error("This escrow already has an active dispute.")
-    }
-
-    updateEscrowStatus(hire.id, "DISPUTED", input.reason)
-
+    // An open dispute is only a claim. Reputation changes when an admin decides it.
     const dispute = createDispute({
       escrowId: escrow.id,
       hireId: hire.id,
       openedByUserId: input.openedByUserId,
       reason: input.reason,
-    } satisfies NewDisputeInput)
+    })
 
-    addActivityLog(
-      hire.employerId,
-      "Escrow dispute opened",
-      `Dispute raised on ${hire.jobTitle}`,
-      "DISPUTE",
-    )
-    addActivityLog(
-      hire.freelancerId,
-      "Escrow dispute opened",
-      `Dispute raised on ${hire.jobTitle}`,
-      "DISPUTE",
-    )
-
-    if (input.openedByUserId === hire.employerId) {
-      addTrustEvent(hire.freelancerId, "DISPUTE_OPENED", -4, `Dispute raised on ${hire.jobTitle}`)
-      applyFreelancerDelta(hire.freelancerId, {
-        reportDelta: 1,
-        manualTrustDelta: -4,
-      })
+    for (const userId of [hire.employerId, hire.freelancerId]) {
+      addActivityLog(
+        userId,
+        "Escrow dispute opened",
+        `Dispute raised on ${hire.jobTitle}`,
+        "DISPUTE",
+      )
     }
 
     return dispute
@@ -491,56 +459,31 @@ export function openHireDispute(input: { hireId: string; openedByUserId: string;
 
 export function resolveMarketplaceDispute(input: {
   disputeId: string
-  adminId: string
+  actor: Actor
   action: "release" | "refund"
   resolution: string
 }) {
   return inTransaction(() => {
-    if (input.adminId !== "admin-001") {
-      throw new Error("Only admin users can resolve disputes.")
-    }
+    ensure(input.actor.role === "admin", "forbidden", "Only admin users can resolve disputes.")
 
-    const dispute = listDisputes().find((item) => item.id === input.disputeId)
+    const dispute = getDisputeById(input.disputeId)
+    ensure(dispute, "not_found", "Dispute was not found.")
+    ensure(
+      closeDispute(dispute.id, input.resolution),
+      "conflict",
+      "This dispute has already been resolved.",
+    )
 
-    if (!dispute) {
-      throw new Error("Dispute was not found.")
-    }
-
-    const hire = getHireById(dispute.hireId)
-    const escrow = getEscrowByHireId(dispute.hireId)
-
-    if (!hire || !escrow) {
-      throw new Error("The linked hire or escrow record was not found.")
-    }
+    const hire = requireHire(dispute.hireId)
+    const escrow = requireEscrow(hire.id)
 
     if (input.action === "release") {
-      updateEscrowStatus(hire.id, "RELEASED")
-      updateHireStatus(hire.id, "completed", hire.completionSummary)
-      applyFreelancerDelta(hire.freelancerId, {
-        walletDelta: escrow.amount,
-        earningsDelta: escrow.amount,
-        completedProject: true,
-        manualTrustDelta: 2,
-      })
-      addTrustEvent(hire.freelancerId, "DISPUTE_RESOLVED", 2, input.resolution)
+      payFreelancer(hire, escrow, "DISPUTED", "DISPUTE_RESOLVED", input.resolution)
     } else {
-      const employer = getEmployerById(hire.employerId)
-
-      if (employer) {
-        updateUserWalletBalance(employer.id, employer.walletBalance + escrow.amount)
-      }
-
-      updateEscrowStatus(hire.id, "RELEASED")
-      updateHireStatus(hire.id, "cancelled", input.resolution)
-      updateJobStatus(hire.jobId, "open")
-      applyFreelancerDelta(hire.freelancerId, {
-        reportDelta: 1,
-        manualTrustDelta: -3,
-      })
-      addTrustEvent(hire.freelancerId, "DISPUTE_REFUND", -3, input.resolution)
+      refundEmployer(hire, escrow, input.resolution)
     }
 
-    return listDisputes().find((item) => item.id === input.disputeId) ?? null
+    return getDisputeById(dispute.id)
   })
 }
 
@@ -551,42 +494,34 @@ export function submitMarketplaceReview(input: {
   comment: string
 }) {
   return inTransaction(() => {
-    const hire = getHireById(input.hireId)
+    const hire = requireHire(input.hireId)
+    const byEmployer = input.authorUserId === hire.employerId
 
-    if (!hire) {
-      throw new Error("Hire record was not found.")
-    }
+    ensure(
+      byEmployer || input.authorUserId === hire.freelancerId,
+      "forbidden",
+      "Only participants in the hire can leave a review.",
+    )
+    ensure(
+      hire.status === "completed",
+      "conflict",
+      "Reviews can only be left after a completed hire.",
+    )
 
-    if (hire.status !== "completed") {
-      throw new Error("Reviews can only be left after a completed hire.")
-    }
+    const subjectUserId = byEmployer ? hire.freelancerId : hire.employerId
+    ensure(
+      !listReviewsForUser(subjectUserId).some((review) => review.hireId === hire.id),
+      "conflict",
+      "A review has already been submitted for this hire.",
+    )
 
-    const subjectUserId =
-      input.authorUserId === hire.employerId ? hire.freelancerId : hire.employerId
+    const review = createReview({ ...input, jobId: hire.jobId, subjectUserId })
 
-    if (listReviewsForUser(subjectUserId).some((review) => review.hireId === hire.id)) {
-      throw new Error("A review has already been submitted for this hire.")
-    }
-
-    const review = createReview({
-      hireId: hire.id,
-      jobId: hire.jobId,
-      authorUserId: input.authorUserId,
-      subjectUserId,
-      rating: input.rating,
-      comment: input.comment,
-    } satisfies NewReviewInput)
-
-    if (subjectUserId === hire.freelancerId) {
-      addTrustEvent(
-        hire.freelancerId,
-        "REVIEW_RECEIVED",
-        input.rating >= 4 ? 3 : -2,
-        `Received a ${input.rating}-star review for ${hire.jobTitle}`,
-      )
-      applyFreelancerDelta(hire.freelancerId, {
-        reviewRating: input.rating,
-        manualTrustDelta: input.rating >= 4 ? 2 : -2,
+    if (byEmployer) {
+      recordFreelancerOutcome(hire.freelancerId, {
+        event: "REVIEW_RECEIVED",
+        note: `Received a ${input.rating}-star review for ${hire.jobTitle}`,
+        rating: input.rating,
       })
     }
 

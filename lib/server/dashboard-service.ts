@@ -17,6 +17,7 @@ import {
   listJobs,
   listOpenJobs,
 } from "@/lib/server/marketplace-repository"
+import { formatMoney, sumMoney, toKwacha, type Ngwee } from "@/lib/money"
 import type { AchievementItem, RiskLevel } from "@/lib/types"
 
 export interface DashboardMetric {
@@ -47,8 +48,8 @@ export interface EmployerDashboardSnapshot {
   profile: {
     name: string
     company: string
-    walletBalance: string
     availableBalance: string
+    heldBalance: string
   }
   stats: DashboardMetric[]
   applicationTrend: { week: string; apps: number }[]
@@ -86,8 +87,8 @@ export interface FreelancerDashboardSnapshot {
     id: string
     title: string
     company: string
-    budgetMin: number
-    budgetMax: number
+    budgetMin: Ngwee
+    budgetMax: Ngwee
     budget: string
     match: number
     posted: string
@@ -123,12 +124,8 @@ export interface HomeOverview {
   operatingPrinciples: { title: string; description: string; metric: string }[]
 }
 
-function formatKwacha(amount: number) {
-  return `K${amount.toLocaleString()}`
-}
-
-function formatHourlyRate(amount: number) {
-  return `${formatKwacha(amount)}/hr`
+function formatHourlyRate(amount: Ngwee) {
+  return `${formatMoney(amount)}/hr`
 }
 
 export function getAdminDashboardSnapshot(): AdminDashboardSnapshot {
@@ -223,8 +220,8 @@ export function getEmployerDashboardSnapshot(
     profile: {
       name: employer.contactName,
       company: employer.company,
-      walletBalance: formatKwacha(wallet.balance),
-      availableBalance: formatKwacha(wallet.availableBalance),
+      availableBalance: formatMoney(wallet.availableBalance),
+      heldBalance: formatMoney(wallet.heldBalance),
     },
     stats: [
       {
@@ -247,7 +244,7 @@ export function getEmployerDashboardSnapshot(
       },
       {
         label: "Protected Spend",
-        value: formatKwacha(wallet.heldBalance),
+        value: formatMoney(wallet.heldBalance),
         change: hires.some((hire) => hire.escrow?.status === "DISPUTED")
           ? "A disputed escrow needs review"
           : "Escrow is operating cleanly",
@@ -329,8 +326,8 @@ export function getFreelancerDashboardSnapshot(
     profile: {
       name: freelancer.name,
       headline: freelancer.headline,
-      walletBalance: formatKwacha(wallet.balance),
-      protectedPipeline: formatKwacha(wallet.heldBalance),
+      walletBalance: formatMoney(wallet.availableBalance),
+      protectedPipeline: formatMoney(wallet.heldBalance),
       certifications: freelancer.certifications,
       tools: freelancer.tools,
     },
@@ -349,8 +346,8 @@ export function getFreelancerDashboardSnapshot(
       },
       {
         label: "Total Earnings",
-        value: formatKwacha(freelancer.totalEarnings),
-        change: `${formatKwacha(wallet.availableBalance)} available now`,
+        value: formatMoney(freelancer.totalEarnings),
+        change: `${formatMoney(wallet.availableBalance)} available now`,
         changeType: "positive",
       },
       {
@@ -368,7 +365,7 @@ export function getFreelancerDashboardSnapshot(
     })),
     earningsData: freelancer.earningsHistory.map((point) => ({
       month: point.period,
-      amount: point.amount,
+      amount: toKwacha(point.amount),
     })),
     jobRecommendations: recommendations.map((job) => ({
       id: job.id,
@@ -376,7 +373,7 @@ export function getFreelancerDashboardSnapshot(
       company: job.company,
       budgetMin: job.budgetMin,
       budgetMax: job.budgetMax,
-      budget: `${formatKwacha(job.budgetMin)} - ${formatKwacha(job.budgetMax)}`,
+      budget: `${formatMoney(job.budgetMin)} - ${formatMoney(job.budgetMax)}`,
       match: job.matchScore,
       posted: job.postedLabel,
       workMode: job.workMode,
@@ -412,10 +409,14 @@ export function getHomeOverview(): HomeOverview {
       },
       {
         label: "Protected pipeline",
-        value: formatKwacha(
-          freelancers
-            .flatMap((freelancer) => listHiresForFreelancer(freelancer.id))
-            .reduce((sum, hire) => sum + (hire.escrow?.amount ?? 0), 0),
+        value: formatMoney(
+          sumMoney(
+            freelancers
+              .flatMap((freelancer) => listHiresForFreelancer(freelancer.id))
+              .flatMap(({ escrow }) =>
+                escrow?.status === "LOCKED" || escrow?.status === "DISPUTED" ? [escrow.amount] : [],
+              ),
+          ),
         ),
         detail: "Escrow now persists as part of the marketplace workflow",
       },
@@ -439,7 +440,7 @@ export function getHomeOverview(): HomeOverview {
       title: job.title,
       company: job.company,
       location: job.remote ? `${job.location} / Remote` : job.location,
-      budget: `${formatKwacha(job.budgetMin)} - ${formatKwacha(job.budgetMax)}`,
+      budget: `${formatMoney(job.budgetMin)} - ${formatMoney(job.budgetMax)}`,
       tags: job.tags.slice(0, 3),
     })),
     operatingPrinciples: [

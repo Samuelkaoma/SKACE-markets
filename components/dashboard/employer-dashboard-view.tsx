@@ -97,7 +97,7 @@ export function EmployerDashboardView({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-muted-foreground">Applicant mix</h3>
-                <p className="text-xs text-muted-foreground">Wallet balance: {data.profile.walletBalance}</p>
+                <p className="text-xs text-muted-foreground">Held in escrow: {data.profile.heldBalance}</p>
               </div>
               <Wallet className="h-5 w-5 text-primary" />
             </div>
