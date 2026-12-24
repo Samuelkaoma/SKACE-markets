@@ -64,6 +64,10 @@ export interface HireRecord extends MarketplaceHire {
 }
 
 export interface DisputeRecord extends MarketplaceDispute {
+  amount: Ngwee
+  scopeSummary: string
+  completionSummary: string | null
+  freelancerName: string
   jobTitle: string
   company: string
   holdReference: string
@@ -532,6 +536,15 @@ export function listReviewsForUser(userId: string): MarketplaceReview[] {
     }))
 }
 
+/** Hires this user has already reviewed. */
+export function listReviewedHireIds(authorUserId: string) {
+  const rows = getDatabase()
+    .prepare("SELECT hire_id FROM reviews WHERE author_user_id = ?")
+    .all(authorUserId) as { hire_id: string }[]
+
+  return new Set(rows.map((row) => row.hire_id))
+}
+
 export function listTrustEventsForUser(userId: string): TrustEvent[] {
   return trustEventRows(userId).map((row) => ({
     id: row.id,
@@ -568,6 +581,10 @@ export function listDisputes(): DisputeRecord[] {
         jobTitle: job.title,
         company: job.company,
         holdReference: escrow.holdReference,
+        amount: escrow.amount,
+        scopeSummary: hire.scope_summary,
+        completionSummary: hire.completion_summary,
+        freelancerName: names.get(hire.freelancer_id) ?? "Unknown user",
         openedByName: names.get(row.opened_by_user_id) ?? "Unknown user",
       } satisfies DisputeRecord
     })

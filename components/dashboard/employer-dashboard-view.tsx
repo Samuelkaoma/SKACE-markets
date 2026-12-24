@@ -1,28 +1,318 @@
 "use client"
 
-import { motion } from "framer-motion"
-import { Briefcase, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react"
-import {
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
+import { useState, type FormEvent } from "react"
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
-import { DashboardTopbar } from "@/components/dashboard-topbar"
-import { EmployerWorkspace } from "@/components/dashboard/employer-workspace"
-import { GlassCard } from "@/components/glass-card"
-import { RiskBadge } from "@/components/risk-badge"
-import { StatCard } from "@/components/stat-card"
-import { TrustMeter } from "@/components/trust-meter"
+import { DashboardPage } from "@/components/dashboard/dashboard-page"
+import { HireCard } from "@/components/dashboard/hire-card"
+import {
+  chartAxis,
+  chartTooltip,
+  EmptyState,
+  Field,
+  Panel,
+  PanelTitle,
+  Pill,
+  ReviewList,
+  RiskNotice,
+  Select,
+  SubmitButton,
+  trustTone,
+  type AttentionItem,
+} from "@/components/dashboard/primitives"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { useAction } from "@/hooks/use-action"
+import { formatMoney, toKwacha } from "@/lib/money"
 import type { EmployerDashboardSnapshot } from "@/lib/server/dashboard-service"
 import type { SessionUser } from "@/lib/types"
+
+type Application = EmployerDashboardSnapshot["applications"][number]
+
+const isPending = (application: Application) =>
+  application.status === "applied" || application.status === "shortlisted"
+
+function HireDialog({ application }: { application: Application }) {
+  const { run, pending } = useAction()
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState(String(toKwacha(application.proposedRate)))
+  const [scopeSummary, setScope] = useState("")
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const hired = await run(
+      "/api/hires",
+      { applicationId: application.id, agreedAmount: Number(amount), scopeSummary },
+      `${application.freelancerName} is hired. Fund the escrow so they can start.`,
+    )
+    if (hired) setOpen(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button>Hire</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Hire {application.freelancerName}</DialogTitle>
+          <DialogDescription>
+            For {application.jobTitle}. No money moves until you fund the escrow.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="grid gap-4">
+          <Field label="Total to pay (K)" hint={`They asked for ${formatMoney(application.proposedRate)} ${application.rateType}.`}>
+            {(id) => (
+              <Input
+                id={id}
+                type="number"
+                required
+                min={0.01}
+                step={0.01}
+                max={1_000_000}
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="What will they deliver?" hint="At least 16 characters. This is what an admin checks if there is a dispute.">
+            {(id) => (
+              <Textarea
+                id={id}
+                required
+                minLength={16}
+                maxLength={1000}
+                value={scopeSummary}
+                onChange={(event) => setScope(event.target.value)}
+              />
+            )}
+          </Field>
+          <SubmitButton pending={pending}>Hire {application.freelancerName}</SubmitButton>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ApplicationCard({ application, rating }: { application: Application; rating: number }) {
+  return (
+    <article className="grid content-start gap-4 rounded-xl border bg-card p-5">
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="font-semibold">{application.freelancerName}</h3>
+          <p className="mt-0.5 text-sm text-muted-foreground">{application.freelancerHeadline}</p>
+        </div>
+        <Pill tone={trustTone(application.freelancerTrustScore)}>
+          Trust {application.freelancerTrustScore}
+        </Pill>
+      </header>
+      <RiskNotice check={application.scamCheck} />
+      <p className="text-pretty">{application.coverLetter}</p>
+      <p className="text-sm text-muted-foreground tabular-nums">
+        For {application.jobTitle}. {application.fitScore}% match, {application.estimatedDays} days
+        {rating > 0 && `, rated ${rating.toFixed(1)} of 5`}.
+      </p>
+      <footer className="flex items-center justify-between gap-4 border-t pt-4">
+        <span className="font-semibold tabular-nums">
+          {formatMoney(application.proposedRate)}{" "}
+          <span className="text-sm font-normal text-muted-foreground">{application.rateType}</span>
+        </span>
+        <HireDialog application={application} />
+      </footer>
+    </article>
+  )
+}
+
+const EMPTY_JOB = {
+  title: "",
+  category: "digital",
+  tags: "",
+  location: "Lusaka",
+  workMode: "onsite",
+  rateType: "fixed",
+  budgetMin: "",
+  budgetMax: "",
+  description: "",
+  shiftHours: "",
+  requiresTransport: false,
+  requiresEquipment: false,
+  certifications: "",
+  tools: "",
+  experienceLevel: "mid",
+}
+
+const splitList = (value: string) => value.split(",").map((item) => item.trim()).filter(Boolean)
+
+function PostJobForm({ onPosted }: { onPosted: () => void }) {
+  const { run, pending } = useAction()
+  const [job, setJob] = useState(EMPTY_JOB)
+  const [flagged, setFlagged] = useState(false)
+
+  const bind = (key: Exclude<keyof typeof EMPTY_JOB, "requiresTransport" | "requiresEquipment">) => ({
+    value: job[key],
+    onChange: (event: { target: { value: string } }) =>
+      setJob((current) => ({ ...current, [key]: event.target.value })),
+  })
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const result = await run<{ flagged: boolean }>(
+      "/api/jobs",
+      {
+        ...job,
+        currency: "ZMW",
+        budgetMin: Number(job.budgetMin),
+        budgetMax: Number(job.budgetMax),
+        shiftHours: job.shiftHours ? Number(job.shiftHours) : null,
+        tags: splitList(job.tags),
+        certifications: splitList(job.certifications),
+        tools: splitList(job.tools),
+      },
+      "Your job is posted.",
+    )
+    if (!result) return
+    setJob(EMPTY_JOB)
+    setFlagged(result.flagged)
+    if (!result.flagged) onPosted()
+  }
+
+  return (
+    <Panel className="mx-auto max-w-2xl">
+      <PanelTitle hint="Say what the work is, where it is, and what done looks like.">Post a job</PanelTitle>
+      {flagged && (
+        <div role="alert" className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+          <p className="font-medium">Your job is posted, but its wording looks risky.</p>
+          <p className="mt-1 text-muted-foreground">
+            Workers see a warning on it, and the admin has been told. Never ask for fees or deposits, and
+            keep chat and payment on SKACE.
+          </p>
+        </div>
+      )}
+      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Job title" className="sm:col-span-2">
+          {(id) => <Input id={id} required minLength={8} maxLength={120} placeholder="Electrician for a night shift" {...bind("title")} />}
+        </Field>
+        <Field label="Description" hint="At least 24 characters." className="sm:col-span-2">
+          {(id) => <Textarea id={id} required minLength={24} maxLength={3000} className="min-h-28" {...bind("description")} />}
+        </Field>
+        <Field label="Type of work">
+          {(id) => (
+            <Select id={id} {...bind("category")}>
+              <option value="trade">Trade</option>
+              <option value="field">Field</option>
+              <option value="operations">Operations</option>
+              <option value="digital">Digital</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Skills" hint="Separate with commas.">
+          {(id) => <Input id={id} required placeholder="Wiring, Fault finding" {...bind("tags")} />}
+        </Field>
+        <Field label="Location">{(id) => <Input id={id} required minLength={2} maxLength={80} {...bind("location")} />}</Field>
+        <Field label="Where they work">
+          {(id) => (
+            <Select id={id} {...bind("workMode")}>
+              <option value="onsite">On site</option>
+              <option value="hybrid">Part on site</option>
+              <option value="remote">Remote</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Lowest pay (K)">
+          {(id) => <Input id={id} type="number" required min={0.01} step={0.01} max={1_000_000} {...bind("budgetMin")} />}
+        </Field>
+        <Field label="Highest pay (K)">
+          {(id) => (
+            <Input id={id} type="number" required min={job.budgetMin || 0.01} step="any" max={1_000_000} {...bind("budgetMax")} />
+          )}
+        </Field>
+        <Field label="Pay is">
+          {(id) => (
+            <Select id={id} {...bind("rateType")}>
+              <option value="fixed">For the whole job</option>
+              <option value="hourly">Per hour</option>
+              <option value="daily">Per day</option>
+              <option value="weekly">Per week</option>
+            </Select>
+          )}
+        </Field>
+        <Field label="Experience">
+          {(id) => (
+            <Select id={id} {...bind("experienceLevel")}>
+              <option value="entry">Entry</option>
+              <option value="mid">Some experience</option>
+              <option value="senior">Senior</option>
+            </Select>
+          )}
+        </Field>
+        <details className="sm:col-span-2">
+          <summary className="cursor-pointer rounded text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Shift, tools and certificates (optional)
+          </summary>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="Certificates">{(id) => <Input id={id} {...bind("certifications")} />}</Field>
+            <Field label="Tools">{(id) => <Input id={id} {...bind("tools")} />}</Field>
+            <Field label="Shift length (hours)">
+              {(id) => <Input id={id} type="number" min={0.5} max={24} step={0.5} {...bind("shiftHours")} />}
+            </Field>
+            <div className="grid content-end gap-2 text-sm">
+              {(
+                [
+                  ["requiresTransport", "They need their own transport"],
+                  ["requiresEquipment", "They need their own equipment"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={job[key]}
+                    onChange={(event) => setJob((current) => ({ ...current, [key]: event.target.checked }))}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </details>
+        <SubmitButton pending={pending} className="sm:col-span-2 sm:justify-self-start">
+          Post job
+        </SubmitButton>
+      </form>
+    </Panel>
+  )
+}
+
+function attention(data: EmployerDashboardSnapshot): AttentionItem[] {
+  const hires = data.hires.flatMap((hire): AttentionItem[] => {
+    const open = hire.status === "active" || hire.status === "submitted"
+
+    if (open && !hire.escrow) {
+      return [{ id: hire.id, tab: "hires", text: `Fund ${formatMoney(hire.amount)} so ${hire.freelancerName} can start` }]
+    }
+    if (hire.status === "submitted" && hire.escrow?.status === "LOCKED") {
+      return [{ id: hire.id, tab: "hires", text: `Check the work from ${hire.freelancerName} and pay ${formatMoney(hire.amount)}` }]
+    }
+    if (hire.status === "completed" && !hire.reviewed) {
+      return [{ id: hire.id, tab: "hires", text: `Review ${hire.freelancerName} for ${hire.jobTitle}` }]
+    }
+    return []
+  })
+  const waiting = data.applications.filter(isPending).length
+
+  return waiting
+    ? [...hires, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }]
+    : hires
+}
 
 export function EmployerDashboardView({
   data,
@@ -31,128 +321,101 @@ export function EmployerDashboardView({
   data: EmployerDashboardSnapshot
   session: SessionUser
 }) {
+  const ratings = new Map(data.applicants.map((applicant) => [applicant.id, applicant.rating]))
+  const waiting = data.applications.filter(isPending)
+
   return (
-    <div className="flex flex-col">
-      <DashboardTopbar title="Employer Hiring Workspace" session={session} />
-
-      <motion.div
-        className="flex-1 space-y-6 p-6"
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <div className="grid gap-4 lg:grid-cols-[1fr_1fr_1fr_1fr]">
-          <StatCard
-            label={data.stats[0].label}
-            value={data.stats[0].value}
-            icon={<Briefcase className="h-5 w-5" />}
-            change={data.stats[0].change}
-            changeType={data.stats[0].changeType}
-          />
-          <StatCard
-            label={data.stats[1].label}
-            value={data.stats[1].value}
-            icon={<Users className="h-5 w-5" />}
-            change={data.stats[1].change}
-            changeType={data.stats[1].changeType}
-          />
-          <StatCard
-            label={data.stats[2].label}
-            value={data.stats[2].value}
-            icon={<TrendingUp className="h-5 w-5" />}
-            change={data.stats[2].change}
-            changeType={data.stats[2].changeType}
-          />
-          <StatCard
-            label={data.stats[3].label}
-            value={data.stats[3].value}
-            icon={<ShieldAlert className="h-5 w-5" />}
-            change={data.stats[3].change}
-            changeType={data.stats[3].changeType}
-          />
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-          <GlassCard hover={false}>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-foreground">{data.profile.company}</p>
-                <p className="text-sm text-muted-foreground">{data.profile.name}</p>
+    <DashboardPage
+      session={session}
+      title={data.profile.company}
+      summary={
+        <>
+          <strong className="font-semibold text-foreground">{data.profile.availableBalance}</strong> to spend,{" "}
+          <strong className="font-semibold text-foreground">{data.profile.heldBalance}</strong> held in escrow
+        </>
+      }
+      attention={attention(data)}
+      nothingWaiting="Nothing is waiting for you."
+      stats={data.stats}
+      tabs={[
+        {
+          id: "applicants",
+          label: "Applicants",
+          count: waiting.length,
+          content: () =>
+            waiting.length === 0 ? (
+              <EmptyState title="No applicants waiting">New applications to your open jobs show up here.</EmptyState>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2">
+                {waiting.map((application) => (
+                  <ApplicationCard
+                    key={application.id}
+                    application={application}
+                    rating={ratings.get(application.freelancerId) ?? 0}
+                  />
+                ))}
               </div>
-              <div className="rounded-2xl border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-primary">
-                Available: {data.profile.availableBalance}
+            ),
+        },
+        {
+          id: "hires",
+          label: "Hires",
+          count: data.hires.length,
+          content: () =>
+            data.hires.length === 0 ? (
+              <EmptyState title="No hires yet">Hire someone from your applicants to start.</EmptyState>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2">
+                {data.hires.map((hire) => (
+                  <HireCard key={hire.id} hire={hire} viewer="employer" />
+                ))}
               </div>
+            ),
+        },
+        { id: "post", label: "Post a job", content: (open) => <PostJobForm onPosted={() => open("jobs")} /> },
+        {
+          id: "jobs",
+          label: "Your jobs",
+          count: data.jobs.length,
+          content: () => (
+            <div className="grid gap-6">
+              <ul className="divide-y rounded-xl border bg-card">
+                {data.jobs.map((job) => (
+                  <li key={job.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4">
+                    <div className="min-w-0">
+                      <p className="font-medium text-balance">{job.title}</p>
+                      <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">
+                        {formatMoney(job.budgetMin)} to {formatMoney(job.budgetMax)}, {job.location},{" "}
+                        {job.applications} {job.applications === 1 ? "applicant" : "applicants"}
+                      </p>
+                    </div>
+                    <Pill tone={job.status === "open" ? "good" : "neutral"}>{job.status.replace("_", " ")}</Pill>
+                  </li>
+                ))}
+              </ul>
+              <Panel>
+                <PanelTitle>Applications by week</PanelTitle>
+                <ResponsiveContainer width="100%" height={220}>
+                  <LineChart data={data.applicationTrend} margin={{ left: -24, right: 8 }}>
+                    <XAxis dataKey="week" {...chartAxis} />
+                    <YAxis allowDecimals={false} {...chartAxis} />
+                    <Tooltip {...chartTooltip} />
+                    <Line type="monotone" dataKey="apps" name="Applications" stroke="var(--primary)" strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </Panel>
             </div>
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={data.applicationTrend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="week" stroke="rgba(255,255,255,0.35)" fontSize={12} />
-                <YAxis stroke="rgba(255,255,255,0.35)" fontSize={12} />
-                <Tooltip />
-                <Line type="monotone" dataKey="apps" stroke="#38bdf8" strokeWidth={2} />
-              </LineChart>
-            </ResponsiveContainer>
-          </GlassCard>
-
-          <GlassCard hover={false}>
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-muted-foreground">Applicant mix</h3>
-                <p className="text-xs text-muted-foreground">Held in escrow: {data.profile.heldBalance}</p>
-              </div>
-              <Wallet className="h-5 w-5 text-primary" />
-            </div>
-            <ResponsiveContainer width="100%" height={220}>
-              <PieChart>
-                <Pie
-                  data={data.verificationBreakdown}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={50}
-                  outerRadius={80}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {data.verificationBreakdown.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="grid grid-cols-2 gap-2">
-              {data.verificationBreakdown.map((item) => (
-                <div key={item.name} className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                  {item.name} ({item.value})
-                </div>
-              ))}
-            </div>
-          </GlassCard>
-        </div>
-
-        <GlassCard hover={false}>
-          <h3 className="mb-4 text-sm font-semibold text-muted-foreground">Top applicants</h3>
-          <div className="grid gap-3 lg:grid-cols-2">
-            {data.applicants.map((applicant) => (
-              <div key={applicant.id} className="flex items-center justify-between rounded-2xl bg-background/30 p-4">
-                <div className="flex items-center gap-4">
-                  <TrustMeter score={applicant.trust} size="sm" />
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{applicant.name}</p>
-                    <p className="text-xs text-muted-foreground">{applicant.role}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <RiskBadge level={applicant.risk} />
-                  <span className="text-xs text-muted-foreground">{applicant.rate}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </GlassCard>
-
-        <EmployerWorkspace data={data} />
-      </motion.div>
-    </div>
+          ),
+        },
+        {
+          id: "reviews",
+          label: "Reviews",
+          count: data.reviews.length,
+          content: () => (
+            <ReviewList reviews={data.reviews} empty="Workers can review you after a job is finished and paid." />
+          ),
+        },
+      ]}
+    />
   )
 }

@@ -1,6 +1,7 @@
 import { format } from "date-fns"
 
 import { rankJobsForUser } from "@/lib/ai/recommendationEngine"
+import { analyzeContentForScam, isSeriousRisk, scanJob } from "@/lib/ai/scamDetector"
 import { calculateTrustScore } from "@/lib/ai/trustScore"
 import { ensure } from "@/lib/domain/errors"
 import { createEscrowHold } from "@/lib/finance/escrowEngine"
@@ -25,6 +26,7 @@ import {
   getHireById,
   getJobById,
   listReviewsForUser,
+  raiseFraudFlag,
   transitionEscrow,
   tryDebitWallet,
   updateApplicationStatus,
@@ -40,6 +42,7 @@ import type {
   EarningsPoint,
   EscrowRecord,
   EscrowStatus,
+  ScamResult,
   TrustMetrics,
   TrustTimelinePoint,
   UserRole,
@@ -201,9 +204,34 @@ function refundEmployer(hire: HireRecord, escrow: EscrowRecord, note: string) {
   }
 }
 
+/** The post still goes through: rules make mistakes, so a person decides what happens next. */
+function reportSeriousRisk(scamCheck: ScamResult, author: { id: string; name: string }, where: string) {
+  if (!isSeriousRisk(scamCheck.level)) return
+
+  raiseFraudFlag({
+    account: author.name,
+    accountId: author.id,
+    type: "Scam wording",
+    severity: scamCheck.level,
+    confidence: scamCheck.score,
+    reason: `${where}. ${scamCheck.reason}`,
+  })
+}
+
 export function createMarketplaceJob(input: NewJobInput) {
   return inTransaction(() => {
+    const employer = getEmployerById(input.employerId)
+    ensure(employer, "not_found", "Employer profile was not found.")
+
     const job = createJob(input)
+    ensure(job, "not_found", "Job could not be read back after saving.")
+
+    const scamCheck = scanJob(job)
+    reportSeriousRisk(
+      scamCheck,
+      { id: employer.id, name: employer.company },
+      `Job post "${job.title}"`,
+    )
 
     addActivityLog(
       input.employerId,
@@ -212,7 +240,7 @@ export function createMarketplaceJob(input: NewJobInput) {
       "HIRING",
     )
 
-    return job
+    return { job, scamCheck }
   })
 }
 
@@ -245,6 +273,10 @@ export function applyToMarketplaceJob(
       rateType: job.rateType,
       fitScore: ranked.matchScore,
     })
+    ensure(application, "not_found", "Application could not be read back after saving.")
+
+    const scamCheck = analyzeContentForScam(input.coverLetter)
+    reportSeriousRisk(scamCheck, freelancer, `Application for "${job.title}"`)
 
     const employer = getEmployerById(job.employerId)
     ensure(employer, "not_found", "Employer profile was not found.")
@@ -265,7 +297,7 @@ export function applyToMarketplaceJob(
       "APPLICATION",
     )
 
-    return application
+    return { application, scamCheck }
   })
 }
 

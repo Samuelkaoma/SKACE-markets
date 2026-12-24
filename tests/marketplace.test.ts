@@ -13,8 +13,14 @@ import {
   getHireById,
   getJobById,
   getWalletSnapshot,
+  listFraudFlags,
   listTrustEventsForUser,
 } from "@/lib/server/marketplace-repository"
+import {
+  getEmployerDashboardSnapshot,
+  getFreelancerDashboardSnapshot,
+  getHomeOverview,
+} from "@/lib/server/dashboard-service"
 import {
   applyToMarketplaceJob,
   createMarketplaceJob,
@@ -39,7 +45,7 @@ function refused(kind: DomainErrorKind, action: () => unknown) {
   assert.throws(action, (error) => error instanceof DomainError && error.kind === kind)
 }
 
-function postJob() {
+function postJob(description = "A job that exists only inside this test.") {
   return createMarketplaceJob({
     employerId: EMPLOYER,
     title: "Build a test storefront",
@@ -51,24 +57,24 @@ function postJob() {
     budgetMin: kwacha(1000),
     budgetMax: kwacha(2000),
     currency: "ZMW",
-    description: "A job that exists only inside this test.",
+    description,
     shiftHours: null,
     requiresTransport: false,
     requiresEquipment: false,
     certifications: [],
     tools: [],
     experienceLevel: "mid",
-  })!
+  }).job
 }
 
-function apply(jobId: string, freelancerId = FREELANCER) {
+function apply(jobId: string, freelancerId = FREELANCER, coverLetter = "I can do this well.") {
   return applyToMarketplaceJob({
     jobId,
     freelancerId,
-    coverLetter: "I can do this well.",
+    coverLetter,
     proposedRate: kwacha(1500),
     estimatedDays: 5,
-  })!
+  }).application
 }
 
 function hire(applicationId: string, agreedAmount: Ngwee = kwacha(1500.55)) {
@@ -222,6 +228,52 @@ test("only the two people in a hire can review it, once", () => {
   review(EMPLOYER)
   refused("conflict", () => review(EMPLOYER))
   review(FREELANCER)
+})
+
+const SCAM = "Urgent. Move to WhatsApp and send a small security deposit before you start."
+
+test("a scam job post is flagged to the admin and kept off the home page", () => {
+  const flagsBefore = listFraudFlags().length
+  const job = postJob(SCAM)
+  const [flag] = listFraudFlags()
+
+  assert.equal(listFraudFlags().length, flagsBefore + 1)
+  assert.equal(flag.accountId, EMPLOYER)
+  assert.match(flag.reason, /security deposit/)
+  assert.ok(!getHomeOverview().featuredJobs.some(({ id }) => id === job.id))
+
+  const seen = getFreelancerDashboardSnapshot(FREELANCER)!.jobRecommendations
+  const shown = seen.findIndex(({ id }) => id === job.id)
+  if (shown !== -1) {
+    assert.equal(seen[shown].scamCheck.level, "high")
+    assert.equal(shown, seen.length - 1)
+  }
+})
+
+test("a scam application is flagged and the employer sees the warning", () => {
+  const flagsBefore = listFraudFlags().length
+  const { id } = apply(postJob().id, FREELANCER, SCAM)
+
+  assert.equal(listFraudFlags().length, flagsBefore + 1)
+  const shown = getEmployerDashboardSnapshot(EMPLOYER)!.applications.find((item) => item.id === id)!
+  assert.equal(shown.scamCheck.level, "high")
+})
+
+test("normal posts raise no flag", () => {
+  const flagsBefore = listFraudFlags().length
+  apply(postJob().id)
+  assert.equal(listFraudFlags().length, flagsBefore)
+})
+
+test("a finished hire can be reviewed from the dashboard, and the review shows up", () => {
+  const { id } = fundedHire()
+  releaseHireEscrow({ hireId: id, actor: employer })
+  const hireView = () => getEmployerDashboardSnapshot(EMPLOYER)!.hires.find((item) => item.id === id)!
+
+  assert.equal(hireView().reviewed, false)
+  submitMarketplaceReview({ hireId: id, authorUserId: EMPLOYER, rating: 4, comment: "Clear and on time." })
+  assert.equal(hireView().reviewed, true)
+  assert.equal(getFreelancerDashboardSnapshot(FREELANCER)!.reviews[0].rating, 4)
 })
 
 test("the API takes kwacha and refuses fractions of a ngwee", () => {

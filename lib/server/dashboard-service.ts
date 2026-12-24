@@ -1,3 +1,4 @@
+import { analyzeContentForScam, isSeriousRisk, scanJob } from "@/lib/ai/scamDetector"
 import { getTrustBreakdown, getTrustRiskLevel } from "@/lib/ai/trustScore"
 import { rankJobsForUser } from "@/lib/ai/recommendationEngine"
 import {
@@ -16,9 +17,13 @@ import {
   listHiresForFreelancer,
   listJobs,
   listOpenJobs,
+  listReviewedHireIds,
+  listReviewsForUser,
+  type ApplicationRecord,
+  type HireRecord,
 } from "@/lib/server/marketplace-repository"
 import { formatMoney, sumMoney, toKwacha, type Ngwee } from "@/lib/money"
-import type { AchievementItem, RiskLevel } from "@/lib/types"
+import type { AchievementItem, RiskLevel, ScamResult } from "@/lib/types"
 
 export interface DashboardMetric {
   label: string
@@ -26,6 +31,16 @@ export interface DashboardMetric {
   change: string
   changeType: "positive" | "negative" | "neutral"
 }
+
+export interface ReceivedReview {
+  id: string
+  rating: number
+  comment: string
+  jobTitle: string
+  authorName: string
+}
+
+export type HireView = HireRecord & { reviewed: boolean }
 
 export interface AdminDashboardSnapshot {
   stats: DashboardMetric[]
@@ -60,13 +75,15 @@ export interface EmployerDashboardSnapshot {
     name: string
     role: string
     trust: number
+    rating: number
     risk: RiskLevel
     rate: string
     verified: boolean
   }[]
   jobs: ReturnType<typeof getJobsForEmployer>
-  applications: ReturnType<typeof listApplicationsForEmployer>
-  hires: ReturnType<typeof listHiresForEmployer>
+  applications: (ApplicationRecord & { scamCheck: ScamResult })[]
+  hires: HireView[]
+  reviews: ReceivedReview[]
 }
 
 export interface FreelancerDashboardSnapshot {
@@ -80,12 +97,13 @@ export interface FreelancerDashboardSnapshot {
   }
   stats: DashboardMetric[]
   trustScore: number
-  currentRisk: RiskLevel
+  trustReasons: { drivers: string[]; cautions: string[] }
   trustHistory: { month: string; score: number }[]
   earningsData: { month: string; amount: number }[]
   jobRecommendations: {
     id: string
     title: string
+    description: string
     company: string
     budgetMin: Ngwee
     budgetMax: Ngwee
@@ -95,11 +113,13 @@ export interface FreelancerDashboardSnapshot {
     workMode: string
     category: string
     reasons: string[]
+    scamCheck: ScamResult
   }[]
   recentActivity: { id: string; action: string; detail: string; time: string }[]
   achievements: { title: string; desc: string; icon: AchievementItem["icon"] }[]
   applications: ReturnType<typeof listApplicationsForFreelancer>
-  activeHires: ReturnType<typeof listHiresForFreelancer>
+  hires: HireView[]
+  reviews: ReceivedReview[]
 }
 
 export interface HomeOverview {
@@ -122,6 +142,28 @@ export interface HomeOverview {
     tags: string[]
   }[]
   operatingPrinciples: { title: string; description: string; metric: string }[]
+}
+
+function withReviewState(hires: HireRecord[], userId: string): HireView[] {
+  const reviewed = listReviewedHireIds(userId)
+  return hires.map((hire) => ({ ...hire, reviewed: reviewed.has(hire.id) }))
+}
+
+function receivedReviews(hires: HireRecord[], userId: string): ReceivedReview[] {
+  const hiresById = new Map(hires.map((hire) => [hire.id, hire]))
+
+  return listReviewsForUser(userId).flatMap((review) => {
+    const hire = hiresById.get(review.hireId)
+    if (!hire) return []
+
+    return {
+      id: review.id,
+      rating: review.rating,
+      comment: review.comment,
+      jobTitle: hire.jobTitle,
+      authorName: review.authorUserId === hire.employerId ? hire.company : hire.freelancerName,
+    }
+  })
 }
 
 function formatHourlyRate(amount: Ngwee) {
@@ -159,7 +201,7 @@ export function getAdminDashboardSnapshot(): AdminDashboardSnapshot {
         changeType: "neutral",
       },
       {
-        label: "Fraud Flags Today",
+        label: "Fraud Flags",
         value: `${flags.length}`,
         change: disputes.length === 0 ? "No unresolved disputes" : `${disputes.length} total disputes logged`,
         changeType: flags.length > 2 ? "negative" : "neutral",
@@ -195,7 +237,7 @@ export function getAdminDashboardSnapshot(): AdminDashboardSnapshot {
         icon: "brain",
         label: "Decision Signals",
         value: `${getPlatformSignals().decisionMetrics.length}`,
-        sub: "Measured marketplace heuristics in production",
+        sub: "Sample marketplace measures",
       },
     ],
   }
@@ -209,8 +251,11 @@ export function getEmployerDashboardSnapshot(
 
   const jobs = getJobsForEmployer(employerId)
   const applicants = getApplicantsForEmployer(employerId)
-  const applications = listApplicationsForEmployer(employerId)
-  const hires = listHiresForEmployer(employerId)
+  const applications = listApplicationsForEmployer(employerId).map((application) => ({
+    ...application,
+    scamCheck: analyzeContentForScam(application.coverLetter),
+  }))
+  const hires = withReviewState(listHiresForEmployer(employerId), employerId)
   const wallet = getWalletSnapshot(employerId)
   const avgTrust =
     applicants.reduce((sum, applicant) => sum + applicant.trustScore, 0) /
@@ -225,29 +270,29 @@ export function getEmployerDashboardSnapshot(
     },
     stats: [
       {
-        label: "Open Hiring Threads",
+        label: "Open jobs",
         value: `${jobs.filter((job) => job.status === "open").length}`,
-        change: `${jobs.filter((job) => job.category !== "digital").length} field or ops roles live`,
+        change: `${jobs.filter((job) => job.category !== "digital").length} in trade, field or operations`,
         changeType: "neutral",
       },
       {
         label: "Applications",
         value: `${applications.length}`,
-        change: `${hires.length} hires currently tracked`,
+        change: `${hires.length} hired so far`,
         changeType: "positive",
       },
       {
-        label: "Average Trust",
+        label: "Average applicant trust",
         value: avgTrust.toFixed(1),
-        change: "Updated from live applicant signals",
+        change: "Out of 100",
         changeType: "positive",
       },
       {
-        label: "Protected Spend",
+        label: "Held in escrow",
         value: formatMoney(wallet.heldBalance),
         change: hires.some((hire) => hire.escrow?.status === "DISPUTED")
-          ? "A disputed escrow needs review"
-          : "Escrow is operating cleanly",
+          ? "One is in dispute"
+          : "No disputes",
         changeType: hires.some((hire) => hire.escrow?.status === "DISPUTED")
           ? "negative"
           : "positive",
@@ -290,6 +335,7 @@ export function getEmployerDashboardSnapshot(
       name: applicant.name,
       role: applicant.headline,
       trust: applicant.trustScore,
+      rating: applicant.averageReview,
       risk: getTrustRiskLevel(applicant.trustScore),
       rate: formatHourlyRate(applicant.hourlyRate),
       verified:
@@ -299,6 +345,7 @@ export function getEmployerDashboardSnapshot(
     jobs,
     applications,
     hires,
+    reviews: receivedReviews(hires, employerId),
   }
 }
 
@@ -310,7 +357,8 @@ export function getFreelancerDashboardSnapshot(
 
   const wallet = getWalletSnapshot(freelancerId)
   const applications = listApplicationsForFreelancer(freelancerId)
-  const activeHires = listHiresForFreelancer(freelancerId)
+  const hires = withReviewState(listHiresForFreelancer(freelancerId), freelancerId)
+  const activeHires = hires.filter((hire) => hire.status === "active" || hire.status === "submitted")
   const recommendations = rankJobsForUser(
     freelancer.skills,
     freelancer.location,
@@ -318,6 +366,9 @@ export function getFreelancerDashboardSnapshot(
     freelancer.trustScore,
   )
     .filter((job) => !applications.some((application) => application.jobId === job.id))
+    .map((job) => ({ ...job, scamCheck: scanJob(job) }))
+    // A good skills match must not push a likely scam to the top of the list.
+    .sort((a, b) => Number(isSeriousRisk(a.scamCheck.level)) - Number(isSeriousRisk(b.scamCheck.level)))
     .slice(0, 6)
 
   const trustBreakdown = getTrustBreakdown(freelancer.metrics)
@@ -335,30 +386,30 @@ export function getFreelancerDashboardSnapshot(
       {
         label: "Trust Score",
         value: `${freelancer.trustScore}/100`,
-        change: `${trustBreakdown.level} marketplace standing`,
+        change: `Level: ${trustBreakdown.level}`,
         changeType: "positive",
       },
       {
-        label: "Active Hires",
+        label: "Jobs in progress",
         value: `${activeHires.length}`,
-        change: `${applications.filter((application) => application.status === "applied").length} fresh applications sent`,
+        change: `${applications.filter((application) => application.status === "applied").length} applications waiting`,
         changeType: "neutral",
       },
       {
-        label: "Total Earnings",
+        label: "Total earned",
         value: formatMoney(freelancer.totalEarnings),
         change: `${formatMoney(wallet.availableBalance)} available now`,
         changeType: "positive",
       },
       {
-        label: "Field + Tool Ready",
+        label: "Certificates and tools",
         value: `${freelancer.certifications.length + freelancer.tools.length}`,
-        change: `${freelancer.preferredWorkModes.join(", ")} work modes`,
+        change: `Works ${freelancer.preferredWorkModes.join(", ")}`,
         changeType: "positive",
       },
     ],
     trustScore: freelancer.trustScore,
-    currentRisk: getTrustRiskLevel(freelancer.trustScore),
+    trustReasons: { drivers: trustBreakdown.drivers, cautions: trustBreakdown.cautions },
     trustHistory: freelancer.trustHistory.map((point) => ({
       month: point.period,
       score: point.score,
@@ -370,6 +421,7 @@ export function getFreelancerDashboardSnapshot(
     jobRecommendations: recommendations.map((job) => ({
       id: job.id,
       title: job.title,
+      description: job.description,
       company: job.company,
       budgetMin: job.budgetMin,
       budgetMax: job.budgetMax,
@@ -379,6 +431,7 @@ export function getFreelancerDashboardSnapshot(
       workMode: job.workMode,
       category: job.category,
       reasons: job.reasons,
+      scamCheck: job.scamCheck,
     })),
     recentActivity: freelancer.recentActivity.map((activity) => ({
       id: activity.id,
@@ -392,20 +445,21 @@ export function getFreelancerDashboardSnapshot(
       icon: achievement.icon,
     })),
     applications,
-    activeHires,
+    hires,
+    reviews: receivedReviews(hires, freelancerId),
   }
 }
 
 export function getHomeOverview(): HomeOverview {
   const freelancers = listFreelancers()
-  const jobs = listOpenJobs()
+  const jobs = listOpenJobs().filter((job) => !isSeriousRisk(scanJob(job).level))
 
   return {
     stats: [
       {
-        label: "Verified talent on deck",
+        label: "Workers to hire",
         value: `${freelancers.filter((freelancer) => freelancer.trustScore >= 80).length}`,
-        detail: "Freelancers with live trust, identity, and delivery signals",
+        detail: "Each with a trust score you can see and understand",
       },
       {
         label: "Protected pipeline",

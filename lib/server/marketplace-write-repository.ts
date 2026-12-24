@@ -9,6 +9,7 @@ import type {
   HireStatus,
   Job,
   RateType,
+  RiskLevel,
   TrustMetrics,
   TrustTimelinePoint,
   WorkMode,
@@ -353,6 +354,34 @@ export function addActivityLog(userId: string, title: string, detail: string, ki
       `,
     )
     .run(createId("activity"), userId, kind, title, detail, nowIso())
+}
+
+export function raiseFraudFlag(input: {
+  account: string
+  accountId: string
+  type: string
+  severity: RiskLevel
+  confidence: number
+  reason: string
+}) {
+  getDatabase()
+    .prepare(
+      `
+        INSERT INTO fraud_flags (
+          id, account, account_id, type, severity, confidence, detected_at, reason
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+    )
+    .run(
+      createId("flag"),
+      input.account,
+      input.accountId,
+      input.type,
+      input.severity,
+      input.confidence,
+      nowIso(),
+      input.reason,
+    )
 }
 
 export function addTrustEvent(userId: string, type: string, effect: number, note: string) {

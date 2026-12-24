@@ -6,7 +6,7 @@ export async function POST(request: Request) {
   return withErrorBoundary(async () => {
     const session = await requireApiSession("freelancer")
     const payload = await parseBody(request, ApplicationCreateSchema)
-    const application = applyToMarketplaceJob({
+    const { application } = applyToMarketplaceJob({
       freelancerId: session.id,
       ...payload,
     })
