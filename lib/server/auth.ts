@@ -1,9 +1,12 @@
+import { randomBytes } from "node:crypto"
+
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { NextResponse } from "next/server"
 
 import type { SessionUser, UserRole } from "@/lib/types"
-import { createId, getDatabase, nowIso } from "@/lib/server/database"
+import { DomainError } from "@/lib/domain/errors"
+import { getDatabase, nowIso } from "@/lib/server/database"
 
 const SESSION_COOKIE = "skace_session"
 const SESSION_DURATION_DAYS = 7
@@ -109,10 +112,10 @@ export function createSessionForDemoUser(userId: string, demoCode: string) {
     .get(userId, demoCode) as SessionRow | undefined
 
   if (!row) {
-    throw new Error("Demo account or access code was not recognised.")
+    throw new DomainError("unauthorized", "Demo account or access code was not recognised.")
   }
 
-  const sessionId = createId("session")
+  const sessionId = randomBytes(32).toString("base64url")
   const createdAt = nowIso()
   const expiresAt = new Date(Date.now() + SESSION_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString()
 
@@ -148,6 +151,7 @@ export function attachSessionCookie(response: NextResponse, sessionId: string, e
     name: SESSION_COOKIE,
     value: sessionId,
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     expires: new Date(expiresAt),
@@ -161,6 +165,7 @@ export function clearSessionCookie(response: NextResponse) {
     name: SESSION_COOKIE,
     value: "",
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     expires: new Date(0),

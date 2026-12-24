@@ -185,7 +185,7 @@ export function LandingPage({
               The core product works in one surface
             </h2>
             <p className="mt-4 text-muted-foreground">
-              This is the production-grade vertical slice: validated backend inputs, modular
+              This is a working demo with made-up accounts and simulated money: checked inputs, modular
               services, and a frontend that turns safety and trust into visible user value.
             </p>
           </motion.div>
@@ -381,7 +381,7 @@ export function LandingPage({
             </div>
             <span className="text-sm font-semibold text-foreground">SKACE Markets</span>
             <span className="text-sm text-muted-foreground">
-              Production-grade trust layer for modern freelance work
+              A trust layer for freelance and trade work
             </span>
           </div>
           <div className="text-sm text-muted-foreground">

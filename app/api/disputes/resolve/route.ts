@@ -7,7 +7,7 @@ export async function POST(request: Request) {
     const session = await requireApiSession("admin")
     const payload = await parseBody(request, DisputeResolveSchema)
     const dispute = resolveMarketplaceDispute({
-      adminId: session.id,
+      actor: session,
       ...payload,
     })
 

@@ -33,31 +33,31 @@ export const rankJobsForUser = (
 
       if (matchedCertifications.length > 0) {
         score += Math.min(matchedCertifications.length * 10, 20)
-        reasons.push("Relevant certification or compliance experience")
+        reasons.push("Your skills fit the certificates it asks for")
       }
 
       if (matchedTools.length > 0) {
         score += Math.min(matchedTools.length * 6, 12)
-        reasons.push("Tooling experience overlaps with the role")
+        reasons.push("You know the tools")
       }
 
       if (normalize(job.location) === normalizedLocation) {
         score += 12
-        reasons.push("Local delivery context aligns")
+        reasons.push("Near you")
       } else if (job.remote) {
         score += 8
-        reasons.push("Remote-friendly engagement")
+        reasons.push("Can be done remotely")
       } else if (job.workMode === "onsite") {
         score += 4
-        reasons.push("On-site opportunity expands marketplace footprint")
+        reasons.push("Work is on site")
       }
 
       if (trustScore >= 85) {
         score += 10
-        reasons.push("High trust score unlocks premium roles")
+        reasons.push("Your trust score is strong")
       } else if (trustScore >= 70) {
         score += 5
-        reasons.push("Trust level supports shortlist placement")
+        reasons.push("Your trust score is good")
       }
 
       return {

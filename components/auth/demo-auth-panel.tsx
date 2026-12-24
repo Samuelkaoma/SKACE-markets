@@ -1,8 +1,8 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useMemo, useState, useTransition } from "react"
-import { Briefcase, LoaderCircle, RefreshCcw, ShieldCheck, Users } from "lucide-react"
+import { useMemo, useState } from "react"
+import { Briefcase, LoaderCircle, ShieldCheck, Users } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { GlassCard } from "@/components/glass-card"
@@ -19,7 +19,6 @@ export function DemoAuthPanel({ accounts }: { accounts: DemoAccount[] }) {
   const router = useRouter()
   const [pendingAccountId, setPendingAccountId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [resetting, startResetTransition] = useTransition()
 
   const groupedAccounts = useMemo(() => {
     return {
@@ -55,25 +54,6 @@ export function DemoAuthPanel({ accounts }: { accounts: DemoAccount[] }) {
     }
   }
 
-  const handleReset = () => {
-    startResetTransition(() => {
-      void (async () => {
-        setError(null)
-
-        try {
-          await postJson<{ reset: true }, Record<string, never>>("/api/auth/reset", {})
-          router.refresh()
-        } catch (caughtError) {
-          setError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Reset failed. Please try again.",
-          )
-        }
-      })()
-    })
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -84,15 +64,10 @@ export function DemoAuthPanel({ accounts }: { accounts: DemoAccount[] }) {
           </h1>
           <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
             These accounts use persisted local SQLite data. You can post jobs, apply, hire,
-            fund escrow, submit work, open disputes, resolve cases, and then reset the
-            environment whenever you want a clean run.
+            fund escrow, submit work, open disputes, and resolve cases. Admins
+            can reset the data for a clean run.
           </p>
         </div>
-        <Button variant="outline" onClick={handleReset} disabled={resetting}>
-          {resetting && <LoaderCircle className="h-4 w-4 animate-spin" />}
-          {!resetting && <RefreshCcw className="h-4 w-4" />}
-          Reset demo data
-        </Button>
       </div>
 
       {error && (

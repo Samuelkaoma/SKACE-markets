@@ -1,27 +1,158 @@
 "use client"
 
-import { motion } from "framer-motion"
-import { Briefcase, Clock3, DollarSign, ShieldCheck, Star } from "lucide-react"
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
+import { useState, type FormEvent } from "react"
+import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
-import { DashboardTopbar } from "@/components/dashboard-topbar"
-import { FreelancerWorkspace } from "@/components/dashboard/freelancer-workspace"
-import { GlassCard } from "@/components/glass-card"
-import { RiskBadge } from "@/components/risk-badge"
-import { StatCard } from "@/components/stat-card"
+import { DashboardPage } from "@/components/dashboard/dashboard-page"
+import { HireCard } from "@/components/dashboard/hire-card"
+import {
+  chartAxis,
+  chartTooltip,
+  EmptyState,
+  Field,
+  Panel,
+  PanelTitle,
+  Pill,
+  ReviewList,
+  RiskNotice,
+  SubmitButton,
+  type AttentionItem,
+} from "@/components/dashboard/primitives"
 import { TrustMeter } from "@/components/trust-meter"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { useAction } from "@/hooks/use-action"
+import { formatMoney, toKwacha } from "@/lib/money"
 import type { FreelancerDashboardSnapshot } from "@/lib/server/dashboard-service"
 import type { SessionUser } from "@/lib/types"
+
+type Job = FreelancerDashboardSnapshot["jobRecommendations"][number]
+
+const WORK_MODE: Record<string, string> = { onsite: "On site", hybrid: "Part on site", remote: "Remote" }
+
+function ApplyDialog({ job }: { job: Job }) {
+  const { run, pending } = useAction()
+  const [open, setOpen] = useState(false)
+  const [coverLetter, setCoverLetter] = useState("")
+  const [rate, setRate] = useState(String(toKwacha(job.budgetMin)))
+  const [days, setDays] = useState("7")
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const sent = await run(
+      "/api/applications",
+      { jobId: job.id, coverLetter, proposedRate: Number(rate), estimatedDays: Number(days) },
+      `Application sent to ${job.company}.`,
+    )
+    if (sent) setOpen(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant={job.scamCheck.level === "low" ? "default" : "outline"}>Apply</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{job.title}</DialogTitle>
+          <DialogDescription>
+            {job.company} pays {job.budget}.
+          </DialogDescription>
+        </DialogHeader>
+        <RiskNotice check={job.scamCheck} />
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+          <Field label="Why are you a good fit?" hint="At least 20 characters." className="sm:col-span-2">
+            {(id) => (
+              <Textarea
+                id={id}
+                required
+                minLength={20}
+                maxLength={2000}
+                className="min-h-28"
+                value={coverLetter}
+                onChange={(event) => setCoverLetter(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Your price (K)">
+            {(id) => (
+              <Input
+                id={id}
+                type="number"
+                required
+                min={0.01}
+                step={0.01}
+                max={1_000_000}
+                value={rate}
+                onChange={(event) => setRate(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Days needed">
+            {(id) => (
+              <Input
+                id={id}
+                type="number"
+                required
+                min={1}
+                max={365}
+                value={days}
+                onChange={(event) => setDays(event.target.value)}
+              />
+            )}
+          </Field>
+          <SubmitButton pending={pending} className="sm:col-span-2">
+            Send application
+          </SubmitButton>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function JobCard({ job }: { job: Job }) {
+  return (
+    <article className="grid content-start gap-4 rounded-xl border bg-card p-5">
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="font-semibold text-balance">{job.title}</h3>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {job.company}, {(WORK_MODE[job.workMode] ?? job.workMode).toLowerCase()}, {job.posted}
+          </p>
+        </div>
+        <Pill>{job.match}% match</Pill>
+      </header>
+      <RiskNotice check={job.scamCheck} />
+      <p className="text-pretty">{job.description}</p>
+      {job.reasons.length > 0 && <p className="text-sm text-muted-foreground">{job.reasons.join(". ")}.</p>}
+      <footer className="flex items-center justify-between gap-4 border-t pt-4">
+        <span className="font-semibold tabular-nums">{job.budget}</span>
+        <ApplyDialog job={job} />
+      </footer>
+    </article>
+  )
+}
+
+function attention(data: FreelancerDashboardSnapshot): AttentionItem[] {
+  return data.hires.flatMap((hire): AttentionItem[] => {
+    if (hire.status === "active" && hire.escrow?.status === "LOCKED") {
+      return [{ id: hire.id, tab: "hires", text: `${formatMoney(hire.amount)} is held for ${hire.jobTitle}. Send your work when it is done` }]
+    }
+    if (hire.status === "completed" && !hire.reviewed) {
+      return [{ id: hire.id, tab: "hires", text: `Review ${hire.company} for ${hire.jobTitle}` }]
+    }
+    return []
+  })
+}
 
 export function FreelancerDashboardView({
   data,
@@ -31,122 +162,122 @@ export function FreelancerDashboardView({
   session: SessionUser
 }) {
   return (
-    <div className="flex flex-col">
-      <DashboardTopbar title="Freelancer Trust Workspace" session={session} />
-
-      <motion.div
-        className="flex-1 space-y-6 p-6"
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-          <GlassCard hover={false}>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-semibold text-foreground">{data.profile.name}</p>
-                <p className="text-sm text-muted-foreground">{data.profile.headline}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {data.profile.certifications.slice(0, 3).map((item) => (
-                    <span
-                      key={item}
-                      className="rounded-full bg-primary/10 px-2.5 py-1 text-xs text-primary"
-                    >
-                      {item}
-                    </span>
-                  ))}
-                  {data.profile.tools.slice(0, 3).map((item) => (
-                    <span
-                      key={item}
-                      className="rounded-full bg-secondary px-2.5 py-1 text-xs text-foreground"
-                    >
-                      {item}
-                    </span>
-                  ))}
-                </div>
+    <DashboardPage
+      session={session}
+      title={data.profile.name}
+      summary={
+        <>
+          <strong className="font-semibold text-foreground">{data.profile.walletBalance}</strong> in your wallet,{" "}
+          <strong className="font-semibold text-foreground">{data.profile.protectedPipeline}</strong> held for you in escrow
+        </>
+      }
+      attention={attention(data)}
+      nothingWaiting="Nothing is waiting for you. Here is work that fits your skills."
+      stats={data.stats}
+      tabs={[
+        {
+          id: "find",
+          label: "Find work",
+          count: data.jobRecommendations.length,
+          content: () =>
+            data.jobRecommendations.length === 0 ? (
+              <EmptyState title="No new jobs right now">You have applied to every open job that fits you.</EmptyState>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2">
+                {data.jobRecommendations.map((job) => (
+                  <JobCard key={job.id} job={job} />
+                ))}
               </div>
-              <div className="flex flex-col items-center gap-3">
+            ),
+        },
+        {
+          id: "hires",
+          label: "Your work",
+          count: data.hires.length,
+          content: () =>
+            data.hires.length === 0 ? (
+              <EmptyState title="No jobs yet">When an employer hires you, the job and its payment show up here.</EmptyState>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2">
+                {data.hires.map((hire) => (
+                  <HireCard key={hire.id} hire={hire} viewer="freelancer" />
+                ))}
+              </div>
+            ),
+        },
+        {
+          id: "applications",
+          label: "Applications",
+          count: data.applications.length,
+          content: () =>
+            data.applications.length === 0 ? (
+              <EmptyState title="No applications yet">Apply to a job and follow it here.</EmptyState>
+            ) : (
+              <ul className="divide-y rounded-xl border bg-card">
+                {data.applications.map((application) => (
+                  <li key={application.id} className="flex items-center justify-between gap-6 px-5 py-4">
+                    <div className="min-w-0">
+                      <p className="font-medium text-balance">{application.jobTitle}</p>
+                      <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">
+                        {application.company}, you asked for {formatMoney(application.proposedRate)}
+                      </p>
+                    </div>
+                    <Pill tone={application.status === "hired" ? "good" : "neutral"}>{application.status}</Pill>
+                  </li>
+                ))}
+              </ul>
+            ),
+        },
+        {
+          id: "trust",
+          label: "Trust and reviews",
+          count: data.reviews.length,
+          content: () => (
+            <div className="grid gap-6">
+              <Panel className="grid items-center gap-6 sm:grid-cols-[auto_1fr]">
                 <TrustMeter score={data.trustScore} size="md" />
-                <RiskBadge level={data.currentRisk} />
+                <div className="grid gap-3 text-sm">
+                  <h2 className="text-base font-semibold">Why your score is {data.trustScore}</h2>
+                  <ul className="grid gap-1.5">
+                    {data.trustReasons.drivers.map((reason) => (
+                      <li key={reason}><Pill tone="good">Helps</Pill> <span className="ml-1.5">{reason}</span></li>
+                    ))}
+                    {data.trustReasons.cautions.map((reason) => (
+                      <li key={reason}><Pill tone="warn">Hurts</Pill> <span className="ml-1.5">{reason}</span></li>
+                    ))}
+                  </ul>
+                  <p className="text-muted-foreground">Finish jobs, reply quickly and earn good reviews to raise it.</p>
+                </div>
+              </Panel>
+              <ReviewList reviews={data.reviews} empty="Employers can review you after a job is finished and paid." />
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Panel>
+                  <PanelTitle>Trust score</PanelTitle>
+                  <ResponsiveContainer width="100%" height={200}>
+                    <AreaChart data={data.trustHistory} margin={{ left: -24, right: 8 }}>
+                      <XAxis dataKey="month" {...chartAxis} />
+                      <YAxis domain={[0, 100]} {...chartAxis} />
+                      <Tooltip {...chartTooltip} />
+                      <Area dataKey="score" name="Score" stroke="var(--primary)" fill="var(--primary)" fillOpacity={0.12} strokeWidth={2} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </Panel>
+                <Panel>
+                  <PanelTitle>Earnings (K)</PanelTitle>
+                  <ResponsiveContainer width="100%" height={200}>
+                    <BarChart data={data.earningsData} margin={{ left: -8, right: 8 }}>
+                      <XAxis dataKey="month" {...chartAxis} />
+                      <YAxis {...chartAxis} />
+                      <Tooltip {...chartTooltip} />
+                      <Bar dataKey="amount" name="Earned" fill="var(--primary)" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </Panel>
               </div>
             </div>
-          </GlassCard>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <StatCard
-              label={data.stats[0].label}
-              value={data.stats[0].value}
-              icon={<Star className="h-5 w-5" />}
-              change={data.stats[0].change}
-              changeType={data.stats[0].changeType}
-            />
-            <StatCard
-              label={data.stats[1].label}
-              value={data.stats[1].value}
-              icon={<Briefcase className="h-5 w-5" />}
-              change={data.stats[1].change}
-              changeType={data.stats[1].changeType}
-            />
-            <StatCard
-              label={data.stats[2].label}
-              value={data.stats[2].value}
-              icon={<DollarSign className="h-5 w-5" />}
-              change={data.stats[2].change}
-              changeType={data.stats[2].changeType}
-            />
-            <StatCard
-              label={data.stats[3].label}
-              value={data.stats[3].value}
-              icon={<Clock3 className="h-5 w-5" />}
-              change={data.stats[3].change}
-              changeType={data.stats[3].changeType}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-          <GlassCard hover={false}>
-            <h3 className="mb-4 text-sm font-semibold text-muted-foreground">Trust trajectory</h3>
-            <ResponsiveContainer width="100%" height={220}>
-              <AreaChart data={data.trustHistory}>
-                <defs>
-                  <linearGradient id="trustGradNew" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#38bdf8" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="month" stroke="rgba(255,255,255,0.35)" fontSize={12} />
-                <YAxis stroke="rgba(255,255,255,0.35)" fontSize={12} domain={[60, 100]} />
-                <Tooltip />
-                <Area dataKey="score" stroke="#38bdf8" fill="url(#trustGradNew)" strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </GlassCard>
-
-          <GlassCard hover={false}>
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-muted-foreground">Earnings momentum</h3>
-                <p className="text-xs text-muted-foreground">
-                  Wallet balance: {data.profile.walletBalance} · Protected pipeline: {data.profile.protectedPipeline}
-                </p>
-              </div>
-              <ShieldCheck className="h-5 w-5 text-primary" />
-            </div>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={data.earningsData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="month" stroke="rgba(255,255,255,0.35)" fontSize={12} />
-                <YAxis stroke="rgba(255,255,255,0.35)" fontSize={12} />
-                <Tooltip />
-                <Bar dataKey="amount" fill="#38bdf8" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </GlassCard>
-        </div>
-
-        <FreelancerWorkspace data={data} />
-      </motion.div>
-    </div>
+          ),
+        },
+      ]}
+    />
   )
 }

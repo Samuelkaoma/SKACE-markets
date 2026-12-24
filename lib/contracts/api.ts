@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { isWholeNgwee, kwacha } from "@/lib/money"
 import {
   JOB_CATEGORIES,
   RATE_TYPES,
@@ -21,6 +22,15 @@ export interface ApiFailurePayload {
   error: ApiErrorPayload
 }
 
+/** Clients send kwacha. Everything past this point works in ngwee. */
+function kwachaAmount(max: number, { allowZero = false } = {}) {
+  const amount = z.number().max(max)
+
+  return (allowZero ? amount.min(0) : amount.positive())
+    .refine(isWholeNgwee, "Use at most two decimal places.")
+    .transform(kwacha)
+}
+
 export const ScamCheckRequestSchema = z.object({
   content: z.string().trim().min(8, "Provide more context to assess risk.").max(4000),
 })
@@ -34,8 +44,8 @@ export const TrustMetricsSchema = z.object({
 })
 
 export const EscrowRequestSchema = z.object({
-  amount: z.number().positive().max(500_000),
-  balance: z.number().min(0).max(1_000_000),
+  amount: kwachaAmount(500_000),
+  balance: kwachaAmount(1_000_000, { allowZero: true }),
 })
 
 export const RecommendationQuerySchema = z.object({
@@ -64,9 +74,9 @@ export const JobCreateSchema = z.object({
   location: z.string().trim().min(2).max(80),
   workMode: z.enum(WORK_MODES),
   rateType: z.enum(RATE_TYPES),
-  budgetMin: z.number().positive().max(1_000_000),
-  budgetMax: z.number().positive().max(1_000_000),
-  currency: z.string().trim().min(3).max(8).default("ZMW"),
+  budgetMin: kwachaAmount(1_000_000),
+  budgetMax: kwachaAmount(1_000_000),
+  currency: z.literal("ZMW").default("ZMW"),
   description: z.string().trim().min(24).max(3000),
   shiftHours: z.number().positive().max(24).nullable().default(null),
   requiresTransport: z.boolean().default(false),
@@ -82,13 +92,13 @@ export const JobCreateSchema = z.object({
 export const ApplicationCreateSchema = z.object({
   jobId: z.string().trim().min(1).max(64),
   coverLetter: z.string().trim().min(20).max(2000),
-  proposedRate: z.number().positive().max(1_000_000),
+  proposedRate: kwachaAmount(1_000_000),
   estimatedDays: z.number().int().positive().max(365),
 })
 
 export const HireCreateSchema = z.object({
   applicationId: z.string().trim().min(1).max(64),
-  agreedAmount: z.number().positive().max(1_000_000),
+  agreedAmount: kwachaAmount(1_000_000),
   scopeSummary: z.string().trim().min(16).max(1000),
 })
 

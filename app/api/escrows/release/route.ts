@@ -7,7 +7,7 @@ export async function POST(request: Request) {
     const session = await requireApiSession()
     const payload = await parseBody(request, EscrowFundSchema)
     const escrow = releaseHireEscrow({
-      actorId: session.id,
+      actor: session,
       ...payload,
     })
 
