@@ -26,11 +26,15 @@ function legacyDatabase() {
       ('u1', 'freelancer', 99, 1234.56, 42, NULL, 0.1, 1, 5, 20, 0, 0,
        '[{"period":"Jan","amount":19.99}]');
     INSERT INTO jobs VALUES ('j1', 10, 20.5);
-    INSERT INTO hires VALUES ('h1', 'cancelled', 500), ('h2', 'submitted', 700);
-    INSERT INTO escrows VALUES ('e1', 'h1', 'RELEASED', 500), ('e2', 'h2', 'DISPUTED', 700);
+    INSERT INTO hires VALUES ('h1', 'cancelled', 500), ('h2', 'submitted', 700),
+      ('h3', 'completed', 900), ('h4', 'cancelled', 100);
+    INSERT INTO escrows VALUES ('e1', 'h1', 'RELEASED', 500), ('e2', 'h2', 'DISPUTED', 700),
+      ('e3', 'h3', 'DISPUTED', 900), ('e4', 'h4', 'DISPUTED', 100);
     INSERT INTO disputes VALUES
       ('d1', 'e1', 'OPEN', NULL, '2026-01-01', NULL),
-      ('d2', 'e2', 'OPEN', NULL, '2026-01-01', NULL);
+      ('d2', 'e2', 'OPEN', NULL, '2026-01-01', NULL),
+      ('d3', 'e3', 'OPEN', NULL, '2026-01-01', NULL),
+      ('d4', 'e4', 'OPEN', NULL, '2026-01-01', NULL);
   `)
   return database
 }
@@ -53,13 +57,13 @@ test("old kwacha floats become integer ngwee, and running twice changes nothing"
   assert.ok(!("wallet_balance" in user))
 })
 
-test("settled disputes are closed and open ones are left alone", () => {
+test("escrows that were already settled cannot be settled again after the upgrade", () => {
   const database = legacyDatabase()
   migrateLegacyDatabase(database)
 
   const statuses = (table: string) =>
     database.prepare(`SELECT status FROM ${table} ORDER BY id`).all().map((row) => row.status)
 
-  assert.deepEqual(statuses("escrows"), ["REFUNDED", "DISPUTED"])
-  assert.deepEqual(statuses("disputes"), ["RESOLVED", "OPEN"])
+  assert.deepEqual(statuses("escrows"), ["REFUNDED", "DISPUTED", "RELEASED", "REFUNDED"])
+  assert.deepEqual(statuses("disputes"), ["RESOLVED", "OPEN", "RESOLVED", "RESOLVED"])
 })

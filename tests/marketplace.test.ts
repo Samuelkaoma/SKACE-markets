@@ -230,6 +230,36 @@ test("only the two people in a hire can review it, once", () => {
   review(FREELANCER)
 })
 
+test("only the people in a hire can act on it", () => {
+  const application = apply(postJob().id)
+  refused("forbidden", () =>
+    hireMarketplaceApplication({
+      applicationId: application.id,
+      employerId: "employer-002",
+      agreedAmount: kwacha(10),
+      scopeSummary: "Not my applicant.",
+    }),
+  )
+
+  const { id } = hire(application.id)
+  refused("forbidden", () => fundHireEscrow({ hireId: id, employerId: "employer-002" }))
+  fundHireEscrow({ hireId: id, employerId: EMPLOYER })
+
+  refused("forbidden", () =>
+    submitHireWork({ hireId: id, freelancerId: OUTSIDER, completionSummary: "Not my work." }),
+  )
+  refused("forbidden", () =>
+    openHireDispute({ hireId: id, openedByUserId: OUTSIDER, reason: "Not my hire." }),
+  )
+  for (const actor of [
+    { id: "employer-002", role: "employer" },
+    { id: FREELANCER, role: "freelancer" },
+  ] as const) {
+    refused("forbidden", () => releaseHireEscrow({ hireId: id, actor }))
+  }
+  assert.equal(getEscrowByHireId(id)!.status, "LOCKED")
+})
+
 const SCAM = "Urgent. Move to WhatsApp and send a small security deposit before you start."
 
 test("a scam job post is flagged to the admin and kept off the home page", () => {

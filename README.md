@@ -29,11 +29,11 @@ npm run build
 
 | Folder | Job |
 | --- | --- |
-| `app/api` | Check the session, validate the input, call one service function |
+| `app/api` | Validate the input and call one service function. Routes that change data check the session first |
 | `lib/server/marketplace-service.ts` | All business rules, each inside one transaction |
 | `lib/server/marketplace-*-repository.ts` | SQL only |
 | `lib/server/db` | Schema, demo data, upgrade of older databases |
-| `lib/ai` | Trust score, job matching and scam rules (plain rules, not a model) |
+| `lib/ai` | Trust score, job matching and scam rules (plain rules, not a model). The scam rules catch common wording, not every trick |
 | `lib/money.ts` | The money type |
 
 ## Rules the code must keep

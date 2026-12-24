@@ -33,7 +33,7 @@ export const rankJobsForUser = (
 
       if (matchedCertifications.length > 0) {
         score += Math.min(matchedCertifications.length * 10, 20)
-        reasons.push("You have a matching certificate")
+        reasons.push("Your skills fit the certificates it asks for")
       }
 
       if (matchedTools.length > 0) {

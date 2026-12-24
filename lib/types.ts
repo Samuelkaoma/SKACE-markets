@@ -128,6 +128,12 @@ export interface RecommendedJob extends Job {
   reasons: string[]
 }
 
+/** The part of a recommendation that is safe to show without signing in. */
+export type JobMatch = Pick<
+  RecommendedJob,
+  "id" | "title" | "company" | "budgetMin" | "budgetMax" | "matchScore" | "reasons"
+>
+
 export interface FreelancerProfile extends UserProfile {
   role: "freelancer"
   headline: string

@@ -27,12 +27,32 @@ const TRIGGER_GROUPS = [
 const PRESSURE_WORDS = ["urgent", "immediately"]
 const PRESSURE_WEIGHT = 10
 
-/** Lower case, with punctuation turned into spaces, so "Up-front   FEE!" still matches. */
-function normalize(text: string) {
-  return ` ${text
+const PHRASES = TRIGGER_GROUPS.flatMap((group) => group.phrases)
+const REFUSALS = "never|not|dont|doesnt|wont"
+const VERBS = "ask|asks|charge|charges|request|require|take|pay|send|share|use|move"
+const FILLER = "you|your|us|anyone|workers|applicants|for|to|on|a|an|any|the|or|and"
+
+/**
+ * "We never charge a registration fee or security deposit" and "no upfront fees".
+ * Only listed words may follow the refusal, so "never late, send a security deposit" still counts.
+ */
+const REFUSED_PHRASES = new RegExp(
+  `\\b(?:(?:${REFUSALS})(?: ever)?(?: (?:${VERBS}))?|no|without)(?: (?:(?:${PHRASES.join("|")})s?|${FILLER})\\b)+`,
+  "g",
+)
+
+function withoutRefusals(text: string) {
+  return text
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/[\u200b-\u200d\ufeff'\u2019]/g, "")
+    .replace(/[^\p{L}\p{N}.,;:!?\n]+/gu, " ")
+    .replace(REFUSED_PHRASES, " ")
+}
+
+/** Lower case, with punctuation turned into spaces, so "Up-front   FEE!" still matches. */
+function normalize(text: string) {
+  return ` ${withoutRefusals(text)
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()} `
 }
@@ -101,15 +121,24 @@ export function analyzeContentForScam(text: string): ScamResult {
   }
 }
 
+/** Knowing WhatsApp Business is a skill. It is only a warning sign in the text of the post. */
+const isMessagingTool = (value: string) => /^whats ?app( business)?( api)?$/i.test(value.trim())
+
 /** Every field a job poster can type freely. */
 export function scanJob(job: {
   title: string
   description: string
+  location: string
   tags: string[]
   certifications: string[]
   tools: string[]
 }) {
   return analyzeContentForScam(
-    [job.title, job.description, ...job.tags, ...job.certifications, ...job.tools].join("\n"),
+    [
+      job.title,
+      job.description,
+      job.location,
+      ...[...job.tags, ...job.certifications, ...job.tools].filter((item) => !isMessagingTool(item)),
+    ].join("\n"),
   )
 }

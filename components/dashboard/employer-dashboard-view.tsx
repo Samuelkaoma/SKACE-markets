@@ -38,13 +38,22 @@ import type { SessionUser } from "@/lib/types"
 
 type Application = EmployerDashboardSnapshot["applications"][number]
 
-const isPending = (application: Application) =>
-  application.status === "applied" || application.status === "shortlisted"
+/** Applicants the employer can still hire. A filled job has no one waiting. */
+function waitingApplicants({ applications, jobs }: EmployerDashboardSnapshot) {
+  const openJobs = new Set(jobs.filter((job) => job.status === "open").map((job) => job.id))
+
+  return applications.filter(
+    ({ jobId, status }) => openJobs.has(jobId) && (status === "applied" || status === "shortlisted"),
+  )
+}
 
 function HireDialog({ application }: { application: Application }) {
   const { run, pending } = useAction()
   const [open, setOpen] = useState(false)
-  const [amount, setAmount] = useState(String(toKwacha(application.proposedRate)))
+  const [amount, setAmount] = useState(
+    // An hourly or daily rate is not the total, so the employer has to work that out.
+    application.rateType === "fixed" ? String(toKwacha(application.proposedRate)) : "",
+  )
   const [scopeSummary, setScope] = useState("")
 
   const submit = async (event: FormEvent) => {
@@ -70,7 +79,7 @@ function HireDialog({ application }: { application: Application }) {
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <Field label="Total to pay (K)" hint={`They asked for ${formatMoney(application.proposedRate)} ${application.rateType}.`}>
+          <Field label="Total to pay (K)" hint={`They asked for ${formatMoney(application.proposedRate)} ${application.rateType}, for ${application.estimatedDays} days.`}>
             {(id) => (
               <Input
                 id={id}
@@ -307,7 +316,7 @@ function attention(data: EmployerDashboardSnapshot): AttentionItem[] {
     }
     return []
   })
-  const waiting = data.applications.filter(isPending).length
+  const waiting = waitingApplicants(data).length
 
   return waiting
     ? [...hires, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }]
@@ -322,7 +331,7 @@ export function EmployerDashboardView({
   session: SessionUser
 }) {
   const ratings = new Map(data.applicants.map((applicant) => [applicant.id, applicant.rating]))
-  const waiting = data.applications.filter(isPending)
+  const waiting = waitingApplicants(data)
 
   return (
     <DashboardPage

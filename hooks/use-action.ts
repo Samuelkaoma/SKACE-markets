@@ -12,7 +12,7 @@ function explain(error: unknown) {
     return field && messages?.length ? `${field}: ${messages[0]}` : error.message
   }
 
-  return "Could not reach the server. Nothing was changed."
+  return "We could not confirm this. Refresh the page and check before you try again."
 }
 
 /** Sends one change at a time, reports the outcome, and refreshes the page data. */

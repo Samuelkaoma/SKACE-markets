@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { apiRequest } from "@/lib/client/api"
 import type { FreelancerOption } from "@/lib/server/marketplace-repository"
-import type { RecommendedJob, ScamResult, TrustMetrics } from "@/lib/types"
+import type { JobMatch, ScamResult, TrustMetrics } from "@/lib/types"
 import { useRiskAnalysis } from "@/hooks/useRiskAnalysis"
 import { useTrustScore } from "@/hooks/useTrustScore"
 import { formatMoney } from "@/lib/money"
@@ -50,7 +50,7 @@ export function TrustStudio({
   const [selectedFreelancerId, setSelectedFreelancerId] = useState(
     freelancerOptions[0]?.id ?? "",
   )
-  const [recommendations, setRecommendations] = useState<RecommendedJob[]>([])
+  const [recommendations, setRecommendations] = useState<JobMatch[]>([])
   const [recommendationError, setRecommendationError] = useState<string | null>(null)
   const [isRecommendationPending, startRecommendationTransition] = useTransition()
 
@@ -74,7 +74,7 @@ export function TrustStudio({
         setRecommendationError(null)
 
         try {
-          const data = await apiRequest<RecommendedJob[]>(
+          const data = await apiRequest<JobMatch[]>(
             `/api/recommendation?userId=${encodeURIComponent(selectedFreelancerId)}`,
           )
           setRecommendations(data.slice(0, 4))

@@ -14,13 +14,20 @@ const DOMAIN_STATUS: Record<DomainErrorKind, number> = {
 }
 
 export class RouteError extends Error {
+  status: number
+  code: string
+  fieldErrors?: Record<string, string[]>
+
   constructor(
-    public status: number,
-    public code: string,
+    status: number,
+    code: string,
     message: string,
-    public fieldErrors?: Record<string, string[]>,
+    fieldErrors?: Record<string, string[]>,
   ) {
     super(message)
+    this.status = status
+    this.code = code
+    this.fieldErrors = fieldErrors
   }
 }
 

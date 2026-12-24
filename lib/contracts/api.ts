@@ -76,7 +76,7 @@ export const JobCreateSchema = z.object({
   rateType: z.enum(RATE_TYPES),
   budgetMin: kwachaAmount(1_000_000),
   budgetMax: kwachaAmount(1_000_000),
-  currency: z.string().trim().min(3).max(8).default("ZMW"),
+  currency: z.literal("ZMW").default("ZMW"),
   description: z.string().trim().min(24).max(3000),
   shiftHours: z.number().positive().max(24).nullable().default(null),
   requiresTransport: z.boolean().default(false),

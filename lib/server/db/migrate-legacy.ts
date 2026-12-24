@@ -89,6 +89,13 @@ export function migrateLegacyDatabase(database: DatabaseSync) {
       WHERE status = 'RELEASED'
         AND hire_id IN (SELECT id FROM hires WHERE status = 'cancelled');
 
+      -- It also let a settled escrow be disputed again. The hire shows how it really ended.
+      UPDATE escrows
+      SET status = CASE (SELECT status FROM hires WHERE hires.id = escrows.hire_id)
+        WHEN 'completed' THEN 'RELEASED' ELSE 'REFUNDED' END
+      WHERE status = 'DISPUTED'
+        AND hire_id IN (SELECT id FROM hires WHERE status IN ('completed', 'cancelled'));
+
       UPDATE disputes
       SET status = 'RESOLVED',
           resolution = COALESCE(resolution, 'Closed during data upgrade: escrow was already settled.'),
