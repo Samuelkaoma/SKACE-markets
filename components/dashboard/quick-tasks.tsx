@@ -21,13 +21,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { useAction } from "@/hooks/use-action"
 import { apiRequest } from "@/lib/client/api"
 import type { WorkSettings } from "@/lib/matching/nearest"
-import { describeDistance, PLACES, type PlaceId } from "@/lib/matching/places"
-import { getService, SERVICES, type ServiceId } from "@/lib/matching/services"
+import { PLACES, type PlaceId } from "@/lib/matching/places"
+import { getService, QUICK_TASK_MAX_KWACHA, SERVICES, type ServiceId } from "@/lib/matching/services"
 import { formatMoney } from "@/lib/money"
 import type { NearbyTask, NearbyWorker, PostedQuickTask } from "@/lib/server/quick-task-service"
 import { cn } from "@/lib/utils"
-
-const MAX_PRICE = 5000
 
 function ServiceOptions() {
   return (
@@ -50,11 +48,11 @@ const placeOptions = PLACES.map((place) => (
   <option key={place.id} value={place.id}>{place.label}</option>
 ))
 
-function Distance({ km }: { km: number | null }) {
+function Distance({ km, about }: { km: number | null; about: "Within" | "About" }) {
   return (
     <span className="inline-flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
       {km !== null && <MapPin className="size-3.5" aria-hidden />}
-      {describeDistance(km)}
+      {km === null ? "Online" : km === 0 ? "In your area" : `${about} ${km} km`}
     </span>
   )
 }
@@ -118,12 +116,12 @@ function PostQuickTask() {
   const [place, setPlace] = useState<PlaceId>("lusaka-cbd")
   const [task, setTask] = useState(EMPTY_TASK)
   const [chosen, setChosen] = useState<string | null>(null)
-  const [posted, setPosted] = useState(0)
+  const [attempts, setAttempts] = useState(0)
   const [flagged, setFlagged] = useState(false)
 
   const { online } = getService(serviceId)
   const areaId = online ? null : place
-  const { workers, failed } = useNearbyWorkers(serviceId, areaId, posted)
+  const { workers, failed } = useNearbyWorkers(serviceId, areaId, attempts)
   const offeredTo = workers?.some((worker) => worker.id === chosen) ? chosen : null
 
   const bind = (key: keyof typeof EMPTY_TASK) => ({
@@ -139,11 +137,12 @@ function PostQuickTask() {
       { ...task, price: Number(task.price), serviceId, areaId, offeredTo },
       "Your quick task is posted.",
     )
+    // Also after a refusal: the chosen worker may have just taken other work.
+    setAttempts((count) => count + 1)
     if (!result) return
     setFlagged(result.flagged)
     setTask(EMPTY_TASK)
     setChosen(null)
-    setPosted((count) => count + 1)
   }
 
   return (
@@ -202,12 +201,12 @@ function PostQuickTask() {
           </Field>
           <Field
             label="Price (K)"
-            hint={`Up to ${MAX_PRICE.toLocaleString("en")}. It leaves your wallet and is held when a worker accepts.`}
+            hint={`Up to ${QUICK_TASK_MAX_KWACHA.toLocaleString("en")}. It leaves your wallet and is held when a worker accepts.`}
             className="sm:col-span-2"
           >
-            {(id) => <Input id={id} type="number" required min={0.01} step={0.01} max={MAX_PRICE} {...bind("price")} />}
+            {(id) => <Input id={id} type="number" required min={0.01} step={0.01} max={QUICK_TASK_MAX_KWACHA} {...bind("price")} />}
           </Field>
-          <SubmitButton pending={pending} className="sm:justify-self-start">Post quick task</SubmitButton>
+          <SubmitButton pending={pending} disabled={!workers && !failed} className="sm:justify-self-start">Post quick task</SubmitButton>
         </div>
       </Panel>
 
@@ -219,7 +218,10 @@ function PostQuickTask() {
               ? "Most trusted first."
               : "Closest first, by straight line between areas. Roads take longer."}
           </p>
-          <div className="grid gap-2" aria-live="polite">
+          <p className="sr-only" role="status">
+            {workers && `${workers.length} ${workers.length === 1 ? "worker" : "workers"} found`}
+          </p>
+          <div className="grid gap-2">
             <WorkerChoice checked={!offeredTo} onChoose={() => setChosen(null)}>
               <span className="font-medium">Anyone suitable</span>
               <span className="block text-sm text-muted-foreground">The fastest way to get help.</span>
@@ -232,7 +234,7 @@ function PostQuickTask() {
                 </span>
                 <span className="block text-sm text-muted-foreground">{worker.headline}</span>
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums">
-                  <Distance km={worker.distanceKm} />
+                  <Distance km={worker.withinKm} about="Within" />
                   {worker.rating > 0 && <span>{worker.rating.toFixed(1)} of 5</span>}
                   <span>{worker.jobsDone} jobs done</span>
                 </span>
@@ -276,6 +278,11 @@ export function EmployerQuickTasks({ tasks }: { tasks: PostedQuickTask[] }) {
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     {task.offeredToName ? `Offered to ${task.offeredToName}` : "Open to anyone suitable"}
                   </p>
+                  {!task.covered && (
+                    <p className="mt-0.5 text-sm text-amber-300">
+                      Workers cannot see this. Your wallet no longer covers the price.
+                    </p>
+                  )}
                 </div>
                 <ConfirmButton
                   variant="outline"
@@ -327,7 +334,7 @@ function WorkSettingsForm({ settings }: { settings: WorkSettings | null }) {
         I am free for quick tasks
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Your area" hint="Customers only see how far away you are.">
+        <Field label="Your area" hint="Customers see a rough distance, so they may guess your area. Never enter an address here.">
           {(id) => (
             <Select id={id} value={areaId} onChange={(event) => setAreaId(event.target.value as PlaceId)}>
               {placeOptions}
@@ -406,7 +413,7 @@ function QuickTaskCard({ task, onAccepted }: { task: NearbyTask; onAccepted: () 
       <footer className="flex items-center justify-between gap-4 border-t pt-4">
         <div>
           <p className="text-lg font-semibold tabular-nums">{price}</p>
-          <Distance km={task.distanceKm} />
+          <Distance km={task.distanceKm} about="About" />
         </div>
         <ConfirmButton
           pending={pending}
@@ -433,6 +440,8 @@ export function WorkerQuickTasks({
   onAccepted: () => void
 }) {
   const place = settings && PLACES.find((item) => item.id === settings.areaId)
+  // Decided once, so saving for the first time does not close the form under the user.
+  const [openAtStart] = useState(!settings)
 
   return (
     <div className="grid gap-6">
@@ -452,7 +461,7 @@ export function WorkerQuickTasks({
         </div>
       )}
       <Panel>
-        <details open={!settings}>
+        <details open={openAtStart}>
           <summary className="cursor-pointer rounded font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Where and how you work
             {settings && place && (

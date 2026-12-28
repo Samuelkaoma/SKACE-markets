@@ -5,8 +5,14 @@ import { QuickTaskCreateSchema } from "@/lib/contracts/api"
 import { DomainError, type DomainErrorKind } from "@/lib/domain/errors"
 import { distanceKm } from "@/lib/matching/places"
 import { kwacha } from "@/lib/money"
-import { getFreelancerDashboardSnapshot, getHomeOverview } from "@/lib/server/dashboard-service"
+import {
+  getAdminDashboardSnapshot,
+  getEmployerDashboardSnapshot,
+  getFreelancerDashboardSnapshot,
+  getHomeOverview,
+} from "@/lib/server/dashboard-service"
 import { clearAndReseedDatabase, getDatabase } from "@/lib/server/database"
+import { seedLocalWork } from "@/lib/server/db/seed"
 import {
   getEscrowByHireId,
   getHireById,
@@ -97,12 +103,12 @@ test("workers are not offered work beyond the distance they chose", () => {
 test("equal distances, and online work, go to the higher trust score", () => {
   updateWorkSettings(CHILENJE, { ...getWorkSettings(CHILENJE)!, areaId: "lusaka-kalingalinga" })
   const nearby = findNearbyWorkers({ serviceId: "tank-cleaning", areaId: "lusaka-kabulonga" })
-  assert.equal(nearby[0].distanceKm, nearby[1].distanceKm)
+  assert.equal(nearby[0].withinKm, nearby[1].withinKm)
   assert.ok(nearby[0].trustScore > nearby[1].trustScore)
 
   const online = findNearbyWorkers({ serviceId: "programming", areaId: null })
   assert.ok(online.length > 1)
-  assert.ok(online.every((worker) => worker.distanceKm === null))
+  assert.ok(online.every((worker) => worker.withinKm === null))
   assert.ok(online[0].trustScore >= online[1].trustScore)
 })
 
@@ -171,6 +177,42 @@ test("only the worker who accepts sees the directions", () => {
   assert.equal(shown().directions, null)
 })
 
+test("a dispute hides the directions and frees the worker", () => {
+  const { hireId } = accept(post())
+  openHireDispute({ hireId, openedByUserId: CUSTOMER, reason: "They were rude at the gate." })
+
+  assert.doesNotMatch(JSON.stringify(getFreelancerDashboardSnapshot(KALINGALINGA)), /test school/)
+  assert.doesNotMatch(JSON.stringify(getAdminDashboardSnapshot()), /test school/)
+  accept(post())
+})
+
+test("customers get a distance band and never the worker's area", () => {
+  const [first] = findNearbyWorkers({ serviceId: "tank-cleaning", areaId: "lusaka-kalingalinga" })
+  assert.equal(first.id, KALINGALINGA)
+  assert.equal(first.withinKm, 5)
+  assert.doesNotMatch(JSON.stringify(first), /areaId|lusaka-|distanceKm/)
+})
+
+test("taking a quick task does not count as applying", () => {
+  const before = getEmployerDashboardSnapshot(CUSTOMER)!.applications.length
+  accept(post())
+  assert.equal(getEmployerDashboardSnapshot(CUSTOMER)!.applications.length, before)
+  assert.deepEqual(getFreelancerDashboardSnapshot(KALINGALINGA)!.applications, [])
+})
+
+test("a demo database from before quick tasks is brought up to date", () => {
+  const database = getDatabase()
+  database.exec(`
+    DELETE FROM work_settings;
+    DELETE FROM users WHERE id IN ('freelancer-007', 'freelancer-008');
+    UPDATE users SET wallet_balance_ngwee = 123 WHERE id = 'freelancer-001';
+  `)
+  seedLocalWork(database)
+
+  assert.equal(findNearbyWorkers({ serviceId: "tank-cleaning", areaId: "lusaka-cbd" }).length, 2)
+  assert.equal(wallet("freelancer-001"), 123)
+})
+
 test("customers cannot promise more than they have", () => {
   const available = wallet(CUSTOMER)
   const drain = () =>
@@ -183,7 +225,8 @@ test("customers cannot promise more than they have", () => {
 
   getDatabase().prepare("UPDATE users SET wallet_balance_ngwee = 100 WHERE id = ?").run(CUSTOMER)
   assert.ok(!sees(KALINGALINGA, task))
-  refused("rejected", () => accept(task))
+  assert.equal(getEmployerDashboardSnapshot(CUSTOMER)!.quickTasks[0].covered, false)
+  refused("conflict", () => accept(task))
   assert.equal(wallet(CUSTOMER), 100)
   assert.equal(getJobById(task)!.status, "open")
 })

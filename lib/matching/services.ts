@@ -1,5 +1,7 @@
 import type { JobCategory } from "@/lib/types"
 
+export const QUICK_TASK_MAX_KWACHA = 5000
+
 interface Service {
   id: string
   label: string

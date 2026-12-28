@@ -162,9 +162,9 @@ function withReviewState(hires: HireRecord[], userId: string): HireView[] {
   return hires.map((hire) => ({
     ...hire,
     reviewed: reviewed.has(hire.id),
-    // Both sides need these during the work. They are gone once it is over.
+    // Needed during the work. Hidden once it is over, or once there is a dispute.
     directions:
-      hire.status === "active" || hire.status === "submitted"
+      (hire.status === "active" || hire.status === "submitted") && hire.escrow?.status === "LOCKED"
         ? (quickTasks.get(hire.jobId)?.directions ?? null)
         : null,
   }))

@@ -23,7 +23,7 @@ function toJson(value: unknown) {
 
 function seedUsers(database: DatabaseSync) {
   const insert = database.prepare(`
-    INSERT INTO users (
+    INSERT OR IGNORE INTO users (
       id, role, email, demo_code, name, company, contact_name, headline, bio, industry,
       location, currency, trust_score, wallet_balance_ngwee, availability, hourly_rate_ngwee,
       monthly_hiring_budget_ngwee, hires_this_quarter, dispute_rate, total_earnings_ngwee,
@@ -449,8 +449,13 @@ function seedActivityLogs(database: DatabaseSync) {
   }
 }
 
-/** Also fills in the demo workers of a database made before work settings existed. */
-export function seedWorkSettings(database: DatabaseSync) {
+/** Brings a demo database made before quick tasks up to date, without touching what is in it. */
+export function seedLocalWork(database: DatabaseSync) {
+  seedUsers(database)
+  seedWorkSettings(database)
+}
+
+function seedWorkSettings(database: DatabaseSync) {
   const insert = database.prepare(`
     INSERT OR IGNORE INTO work_settings (user_id, area_id, travel_km, available, services_json, updated_at)
     SELECT id, ?, ?, ?, ?, ? FROM users WHERE id = ?

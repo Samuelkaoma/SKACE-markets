@@ -6,7 +6,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 
 import { migrateLegacyDatabase } from "@/lib/server/db/migrate-legacy"
 import { initializeSchema } from "@/lib/server/db/schema"
-import { seedDatabase, seedWorkSettings } from "@/lib/server/db/seed"
+import { seedDatabase, seedLocalWork } from "@/lib/server/db/seed"
 
 // Next.js reloads modules in development, so the connection lives on globalThis.
 type DatabaseGlobal = typeof globalThis & {
@@ -49,7 +49,7 @@ function openDatabase() {
   if (countUsers(database) === 0) {
     seedDatabase(database)
   } else if (!database.prepare("SELECT 1 FROM work_settings LIMIT 1").get()) {
-    seedWorkSettings(database)
+    seedLocalWork(database)
   }
 
   return database

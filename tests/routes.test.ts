@@ -70,6 +70,39 @@ test("each action is refused to people who are signed out or in the wrong role",
   }
 })
 
+const send = (route: (request: Request) => Promise<Response>, body: object) =>
+  route(new Request("http://test.localhost", { method: "POST", body: JSON.stringify(body) }))
+
+test("a quick task can be posted, found and accepted through the routes", async () => {
+  signIn("employer-001")
+  const nearby = await nearbyRoute(
+    new Request("http://test.localhost/?serviceId=tank-cleaning&areaId=lusaka-kabulonga"),
+  )
+  assert.equal((await nearby.json()).data[0].id, "freelancer-008")
+
+  const task = {
+    title: "Clean a water tank",
+    description: "Empty it, scrub it and fill it again.",
+    serviceId: "tank-cleaning",
+    areaId: "lusaka-kabulonga",
+    directions: "House 1, by the test school",
+    price: 350.5,
+  }
+  assert.equal((await send(quickTaskRoute, { ...task, price: 350.555 })).status, 400)
+  const posted = await send(quickTaskRoute, task)
+  assert.equal(posted.status, 201)
+  const { id, flagged } = (await posted.json()).data
+  assert.equal(flagged, false)
+
+  signIn("freelancer-008")
+  const settings = { areaId: "lusaka-roma", travelKm: 20, available: true, services: ["tank-cleaning"] }
+  assert.equal((await send(workSettingsRoute, settings)).status, 200)
+  assert.equal((await send(acceptTaskRoute, { taskId: id })).status, 201)
+
+  signIn("employer-001")
+  assert.equal((await send(cancelTaskRoute, { taskId: id })).status, 409)
+})
+
 test("public job matches do not reveal who applied", async () => {
   const response = await recommendationRoute(
     new Request("http://test.localhost/api/recommendation?userId=freelancer-001"),

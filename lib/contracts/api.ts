@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { PLACE_IDS } from "@/lib/matching/places"
-import { SERVICE_IDS } from "@/lib/matching/services"
+import { QUICK_TASK_MAX_KWACHA, SERVICE_IDS } from "@/lib/matching/services"
 import { isWholeNgwee, kwacha } from "@/lib/money"
 import {
   JOB_CATEGORIES,
@@ -102,8 +102,6 @@ export const NearbyWorkersQuerySchema = z.object({
   serviceId: z.enum(SERVICE_IDS),
   areaId: z.enum(PLACE_IDS).nullable().default(null),
 })
-
-export const QUICK_TASK_MAX_KWACHA = 5000
 
 export const QuickTaskCreateSchema = z.object({
   title: z.string().trim().min(8).max(80),

@@ -52,7 +52,9 @@ export function distanceKm(from: PlaceId, to: PlaceId) {
   return Math.round(2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h)))
 }
 
-export function describeDistance(km: number | null) {
-  if (km === null) return "Online"
-  return km === 0 ? "Same area" : `About ${km} km away`
+const BANDS_KM = [5, 10, 20, 50, 100]
+
+/** Customers get a band, so asking from every area in turn does not pin a worker down. */
+export function withinKm(km: number) {
+  return BANDS_KM.find((band) => km <= band) ?? Math.ceil(km / 100) * 100
 }

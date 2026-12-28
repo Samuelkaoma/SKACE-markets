@@ -145,7 +145,7 @@ function JobCard({ job }: { job: Job }) {
 
 function attention(data: FreelancerDashboardSnapshot): AttentionItem[] {
   const offers = data.nearbyTasks
-    .filter((task) => task.offeredToYou)
+    .filter((task) => task.offeredToYou && task.scamCheck.level === "low")
     .map((task) => ({
       id: task.id,
       tab: "quick",

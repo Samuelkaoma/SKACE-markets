@@ -396,8 +396,13 @@ export function getJobsForEmployer(employerId: string) {
 }
 
 export function getApplicantsForEmployer(employerId: string) {
-  const ids = new Set(applicationRows().filter((row) => row.employer_id === employerId).map((row) => row.freelancer_id))
+  const ids = new Set(listApplicationsForEmployer(employerId).map((application) => application.freelancerId))
   return listFreelancers().filter((freelancer) => ids.has(freelancer.id))
+}
+
+/** Taking a quick task makes an application behind the scenes. Nobody applied, so it is not listed. */
+function listAppliedTo(jobs: Map<string, Job>) {
+  return applicationRows().filter((row) => !jobs.get(row.job_id)?.isQuickTask)
 }
 
 function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<string, FreelancerProfile>) {
@@ -431,7 +436,7 @@ function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<st
 export function listApplicationsForEmployer(employerId: string): ApplicationRecord[] {
   const jobs = new Map(listJobs().map((job) => [job.id, job]))
   const freelancers = new Map(listFreelancers().map((freelancer) => [freelancer.id, freelancer]))
-  return applicationRows()
+  return listAppliedTo(jobs)
     .filter((row) => row.employer_id === employerId)
     .map((row) => applicationRecord(row, jobs, freelancers))
     .filter((row): row is ApplicationRecord => Boolean(row))
@@ -440,7 +445,7 @@ export function listApplicationsForEmployer(employerId: string): ApplicationReco
 export function listApplicationsForFreelancer(freelancerId: string): ApplicationRecord[] {
   const jobs = new Map(listJobs().map((job) => [job.id, job]))
   const freelancers = new Map(listFreelancers().map((freelancer) => [freelancer.id, freelancer]))
-  return applicationRows()
+  return listAppliedTo(jobs)
     .filter((row) => row.freelancer_id === freelancerId)
     .map((row) => applicationRecord(row, jobs, freelancers))
     .filter((row): row is ApplicationRecord => Boolean(row))

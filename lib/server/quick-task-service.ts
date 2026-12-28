@@ -6,7 +6,7 @@ import {
   type WorkNeeded,
   type WorkSettings,
 } from "@/lib/matching/nearest"
-import { getPlace, type PlaceId } from "@/lib/matching/places"
+import { getPlace, withinKm, type PlaceId } from "@/lib/matching/places"
 import { getService, type ServiceId } from "@/lib/matching/services"
 import { formatMoney, sumMoney, type Ngwee } from "@/lib/money"
 import { inTransaction } from "@/lib/server/database"
@@ -44,7 +44,8 @@ export interface NearbyWorker {
   trustScore: number
   rating: number
   jobsDone: number
-  distanceKm: number | null
+  /** Null when the work is online. */
+  withinKm: number | null
 }
 
 /** What a worker sees before accepting. It leaves out the directions on purpose. */
@@ -69,6 +70,8 @@ export interface PostedQuickTask {
   price: Ngwee
   offeredToName: string | null
   postedLabel: string
+  /** False when the wallet no longer covers it, so no worker can see it. */
+  covered: boolean
 }
 
 export function updateWorkSettings(freelancerId: string, settings: WorkSettings) {
@@ -86,22 +89,18 @@ export function findNearbyWorkers(needed: WorkNeeded): NearbyWorker[] {
     .flatMap((worker) => {
       const own = settings.get(worker.id)
       const match = own && !busy.has(worker.id) ? matchWorker(own, needed) : null
-
-      return match
-        ? [
-            {
-              id: worker.id,
-              name: worker.name,
-              headline: worker.headline,
-              trustScore: worker.trustScore,
-              rating: worker.averageReview,
-              jobsDone: worker.completedProjects,
-              distanceKm: match.distanceKm,
-            },
-          ]
-        : []
+      return match ? [{ ...worker, distanceKm: match.distanceKm }] : []
     })
     .sort(closestFirst)
+    .map((worker) => ({
+      id: worker.id,
+      name: worker.name,
+      headline: worker.headline,
+      trustScore: worker.trustScore,
+      rating: worker.averageReview,
+      jobsDone: worker.completedProjects,
+      withinKm: worker.distanceKm === null ? null : withinKm(worker.distanceKm),
+    }))
 }
 
 export function postQuickTask(input: {
@@ -251,6 +250,11 @@ export function acceptQuickTask(input: { taskId: string; freelancerId: string })
       "This task does not fit your services, area or travel distance.",
     )
     ensure(!job.applicantIds.includes(worker.id), "conflict", "You already took this task once.")
+    ensure(
+      getWalletSnapshot(job.employerId).availableBalance >= job.budgetMax,
+      "conflict",
+      "The customer cannot cover this task right now.",
+    )
 
     const employer = getEmployerById(job.employerId)
     ensure(employer, "not_found", "Employer profile was not found.")
@@ -291,7 +295,7 @@ export function cancelQuickTask(input: { taskId: string; employerId: string }) {
     const job = getJobById(input.taskId)
     ensure(job && listQuickTasks().has(input.taskId), "not_found", "Quick task was not found.")
     ensure(job.employerId === input.employerId, "forbidden", "Only the person who posted this can cancel it.")
-    ensure(job.status === "open", "conflict", "A worker already took this task, so it cannot be cancelled.")
+    ensure(job.status === "open", "conflict", "This task was already taken or cancelled.")
 
     updateJobStatus(job.id, "cancelled")
     return { id: job.id }
@@ -300,6 +304,7 @@ export function cancelQuickTask(input: { taskId: string; employerId: string }) {
 
 export function listPostedQuickTasks(employerId: string): PostedQuickTask[] {
   const tasks = listQuickTasks()
+  const { availableBalance } = getWalletSnapshot(employerId)
 
   return listJobs().flatMap((job): PostedQuickTask[] => {
     const task = tasks.get(job.id)
@@ -314,6 +319,7 @@ export function listPostedQuickTasks(employerId: string): PostedQuickTask[] {
         price: job.budgetMax,
         offeredToName: task.offeredTo && (getFreelancerById(task.offeredTo)?.name ?? null),
         postedLabel: job.postedLabel,
+        covered: availableBalance >= job.budgetMax,
       },
     ]
   })
