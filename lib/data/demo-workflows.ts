@@ -10,7 +10,7 @@ import type {
   TrustEvent,
 } from "@/lib/types"
 
-export const jobPostings: Job[] = [
+export const jobPostings: Omit<Job, "isQuickTask">[] = [
   {
     id: "job-001",
     employerId: "employer-001",

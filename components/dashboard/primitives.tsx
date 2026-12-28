@@ -280,3 +280,16 @@ export const chartTooltip = {
   itemStyle: { color: "var(--foreground)" },
   cursor: { fill: "var(--secondary)", opacity: 0.4 },
 }
+
+/** Tells the person who posted that their own wording was flagged. */
+export function RiskyPostNotice({ what }: { what: string }) {
+  return (
+    <div role="alert" className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+      <p className="font-medium">Your {what} is posted, but its wording looks risky.</p>
+      <p className="mt-1 text-muted-foreground">
+        Workers see a warning on it, and the admin has been told. Never ask for fees or deposits, and
+        keep chat and payment on SKACE.
+      </p>
+    </div>
+  )
+}

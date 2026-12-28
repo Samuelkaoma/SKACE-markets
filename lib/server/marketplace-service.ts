@@ -191,7 +191,8 @@ function refundEmployer(hire: HireRecord, escrow: EscrowRecord, note: string) {
   moveEscrow(escrow, "DISPUTED", "REFUNDED")
   creditWallet(hire.employerId, escrow.amount)
   updateHireStatus(hire.id, "cancelled")
-  updateJobStatus(hire.jobId, "open")
+  // Reopening a quick task would let the next worker take the money without asking the customer.
+  updateJobStatus(hire.jobId, getJobById(hire.jobId)?.isQuickTask ? "cancelled" : "open")
   recordFreelancerOutcome(hire.freelancerId, { event: "DISPUTE_REFUND", note, reported: true })
 
   for (const userId of [hire.employerId, hire.freelancerId]) {
@@ -205,7 +206,7 @@ function refundEmployer(hire: HireRecord, escrow: EscrowRecord, note: string) {
 }
 
 /** The post still goes through: rules make mistakes, so a person decides what happens next. */
-function reportSeriousRisk(scamCheck: ScamResult, author: { id: string; name: string }, where: string) {
+export function reportSeriousRisk(scamCheck: ScamResult, author: { id: string; name: string }, where: string) {
   if (!isSeriousRisk(scamCheck.level)) return
 
   raiseFraudFlag({
@@ -253,6 +254,7 @@ export function applyToMarketplaceJob(
 
     ensure(freelancer, "not_found", "Freelancer profile was not found.")
     ensure(job, "not_found", "Job was not found.")
+    ensure(!job.isQuickTask, "conflict", "Quick tasks are accepted, not applied for.")
     ensure(job.status === "open", "conflict", "Only open jobs can receive new applications.")
     ensure(
       !job.applicantIds.includes(freelancer.id),
@@ -353,6 +355,42 @@ export function hireMarketplaceApplication(input: {
   })
 }
 
+/** Moves the agreed amount from the employer's wallet into escrow. Call it inside a transaction. */
+export function holdMoney(hire: HireRecord) {
+  ensure(!getEscrowByHireId(hire.id), "conflict", "Escrow is already funded for this hire.")
+  ensure(
+    tryDebitWallet(hire.employerId, hire.amount),
+    "rejected",
+    "Insufficient Kwacha balance in SKACE Wallet.",
+  )
+
+  const hold = createEscrowHold(hire.amount)
+  const escrow = createEscrow({
+    hireId: hire.id,
+    jobId: hire.jobId,
+    employerId: hire.employerId,
+    freelancerId: hire.freelancerId,
+    amount: hire.amount,
+    currency: hire.currency,
+    ...hold,
+  })
+
+  addActivityLog(
+    hire.employerId,
+    "Funded escrow",
+    `${hold.holdReference} is now protecting ${hire.jobTitle}`,
+    "ESCROW",
+  )
+  addActivityLog(
+    hire.freelancerId,
+    "Escrow funded",
+    `Protected funds are now locked for ${hire.jobTitle}`,
+    "ESCROW",
+  )
+
+  return escrow
+}
+
 export function fundHireEscrow(input: { hireId: string; employerId: string }) {
   return inTransaction(() => {
     const hire = requireHire(input.hireId)
@@ -366,38 +404,8 @@ export function fundHireEscrow(input: { hireId: string; employerId: string }) {
       "conflict",
       `This hire is ${hire.status} and cannot be funded.`,
     )
-    ensure(!getEscrowByHireId(hire.id), "conflict", "Escrow is already funded for this hire.")
-    ensure(
-      tryDebitWallet(hire.employerId, hire.amount),
-      "rejected",
-      "Insufficient Kwacha balance in SKACE Wallet.",
-    )
 
-    const hold = createEscrowHold(hire.amount)
-    const escrow = createEscrow({
-      hireId: hire.id,
-      jobId: hire.jobId,
-      employerId: hire.employerId,
-      freelancerId: hire.freelancerId,
-      amount: hire.amount,
-      currency: hire.currency,
-      ...hold,
-    })
-
-    addActivityLog(
-      hire.employerId,
-      "Funded escrow",
-      `${hold.holdReference} is now protecting ${hire.jobTitle}`,
-      "ESCROW",
-    )
-    addActivityLog(
-      hire.freelancerId,
-      "Escrow funded",
-      `Protected funds are now locked for ${hire.jobTitle}`,
-      "ESCROW",
-    )
-
-    return escrow
+    return holdMoney(hire)
   })
 }
 

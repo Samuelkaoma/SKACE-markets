@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { PLACE_IDS } from "@/lib/matching/places"
+import { QUICK_TASK_MAX_KWACHA, SERVICE_IDS } from "@/lib/matching/services"
 import { isWholeNgwee, kwacha } from "@/lib/money"
 import {
   JOB_CATEGORIES,
@@ -87,6 +89,32 @@ export const JobCreateSchema = z.object({
 }).refine((value) => value.budgetMax >= value.budgetMin, {
   message: "Maximum budget must be greater than or equal to minimum budget.",
   path: ["budgetMax"],
+})
+
+export const WorkSettingsSchema = z.object({
+  areaId: z.enum(PLACE_IDS),
+  travelKm: z.number().int().min(0).max(100),
+  available: z.boolean(),
+  services: z.array(z.enum(SERVICE_IDS)).min(1, "Choose at least one service.").max(8),
+})
+
+export const NearbyWorkersQuerySchema = z.object({
+  serviceId: z.enum(SERVICE_IDS),
+  areaId: z.enum(PLACE_IDS).nullable().default(null),
+})
+
+export const QuickTaskCreateSchema = z.object({
+  title: z.string().trim().min(8).max(80),
+  description: z.string().trim().min(16).max(1000),
+  serviceId: z.enum(SERVICE_IDS),
+  areaId: z.enum(PLACE_IDS).nullable(),
+  directions: z.string().trim().min(8).max(300),
+  price: kwachaAmount(QUICK_TASK_MAX_KWACHA),
+  offeredTo: z.string().trim().min(1).max(64).nullable().default(null),
+})
+
+export const QuickTaskActionSchema = z.object({
+  taskId: z.string().trim().min(1).max(64),
 })
 
 export const ApplicationCreateSchema = z.object({

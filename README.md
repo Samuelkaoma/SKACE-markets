@@ -34,6 +34,8 @@ npm run build
 | `lib/server/marketplace-*-repository.ts` | SQL only |
 | `lib/server/db` | Schema, demo data, upgrade of older databases |
 | `lib/ai` | Trust score, job matching and scam rules (plain rules, not a model). The scam rules catch common wording, not every trick |
+| `lib/matching` | Places, services and the closest-worker rules |
+| `lib/server/quick-task-service.ts` | Quick task rules. Money still goes through the marketplace service |
 | `lib/money.ts` | The money type |
 
 ## Rules the code must keep
@@ -45,5 +47,8 @@ npm run build
 - **Money is never created or lost.** Wallets plus held escrow always add up to the same total.
 - **Trust is earned.** The score comes only from the stored metrics. Applying for jobs does not
   raise it, and an unproven dispute does not lower it.
+- **Location is an area, never an address.** Distances run between area centres in a straight
+  line, so they are rough. Only the worker who accepts a quick task sees its directions.
+- **A quick task is paid for before it starts.** Accepting it and holding the money is one step.
 - **Refusals are `DomainError`s.** Users see the message. Any other error is a bug and returns
   a plain 500.

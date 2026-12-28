@@ -84,8 +84,13 @@ const userRows = (role?: string) => {
     : (db.prepare("SELECT * FROM users ORDER BY name ASC").all() as any[])
 }
 
+const JOB_QUERY = `
+  SELECT jobs.*, quick_tasks.job_id IS NOT NULL AS is_quick_task
+  FROM jobs LEFT JOIN quick_tasks ON quick_tasks.job_id = jobs.id
+`
+
 const jobRows = () =>
-  getDatabase().prepare("SELECT * FROM jobs ORDER BY posted_at DESC").all() as any[]
+  getDatabase().prepare(`${JOB_QUERY} ORDER BY posted_at DESC`).all() as any[]
 
 const applicationRows = () =>
   getDatabase().prepare("SELECT * FROM applications ORDER BY created_at DESC").all() as any[]
@@ -117,7 +122,7 @@ const userRowById = (id: string) =>
   ((getDatabase().prepare("SELECT * FROM users WHERE id = ?").get(id) as any) ?? null) as any | null
 
 const jobRowById = (id: string) =>
-  ((getDatabase().prepare("SELECT * FROM jobs WHERE id = ?").get(id) as any) ?? null) as any | null
+  ((getDatabase().prepare(`${JOB_QUERY} WHERE jobs.id = ?`).get(id) as any) ?? null) as any | null
 
 const applicationRowById = (id: string) =>
   ((getDatabase().prepare("SELECT * FROM applications WHERE id = ?").get(id) as any) ?? null) as any | null
@@ -240,6 +245,7 @@ function mapJob(row: any, applicantIds: string[], counts?: { applications: numbe
     id: row.id,
     employerId: row.employer_id,
     title: row.title,
+    isQuickTask: fromSqlBoolean(row.is_quick_task),
     company: row.company,
     category: row.category,
     tags: parseJson(row.tags_json, []),
@@ -372,8 +378,9 @@ export function listJobs(): Job[] {
   return jobRows().map((row) => mapJob(row, applicants.get(row.id) ?? [], counts.get(row.id)))
 }
 
+/** Jobs people apply to. Quick tasks are listed by the quick task service. */
 export function listOpenJobs() {
-  return listJobs().filter((job) => job.status === "open")
+  return listJobs().filter((job) => job.status === "open" && !job.isQuickTask)
 }
 
 export function getJobById(id: string) {
@@ -385,12 +392,17 @@ export function getJobById(id: string) {
 }
 
 export function getJobsForEmployer(employerId: string) {
-  return listJobs().filter((job) => job.employerId === employerId)
+  return listJobs().filter((job) => job.employerId === employerId && !job.isQuickTask)
 }
 
 export function getApplicantsForEmployer(employerId: string) {
-  const ids = new Set(applicationRows().filter((row) => row.employer_id === employerId).map((row) => row.freelancer_id))
+  const ids = new Set(listApplicationsForEmployer(employerId).map((application) => application.freelancerId))
   return listFreelancers().filter((freelancer) => ids.has(freelancer.id))
+}
+
+/** Taking a quick task makes an application behind the scenes. Nobody applied, so it is not listed. */
+function listAppliedTo(jobs: Map<string, Job>) {
+  return applicationRows().filter((row) => !jobs.get(row.job_id)?.isQuickTask)
 }
 
 function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<string, FreelancerProfile>) {
@@ -424,7 +436,7 @@ function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<st
 export function listApplicationsForEmployer(employerId: string): ApplicationRecord[] {
   const jobs = new Map(listJobs().map((job) => [job.id, job]))
   const freelancers = new Map(listFreelancers().map((freelancer) => [freelancer.id, freelancer]))
-  return applicationRows()
+  return listAppliedTo(jobs)
     .filter((row) => row.employer_id === employerId)
     .map((row) => applicationRecord(row, jobs, freelancers))
     .filter((row): row is ApplicationRecord => Boolean(row))
@@ -433,7 +445,7 @@ export function listApplicationsForEmployer(employerId: string): ApplicationReco
 export function listApplicationsForFreelancer(freelancerId: string): ApplicationRecord[] {
   const jobs = new Map(listJobs().map((job) => [job.id, job]))
   const freelancers = new Map(listFreelancers().map((freelancer) => [freelancer.id, freelancer]))
-  return applicationRows()
+  return listAppliedTo(jobs)
     .filter((row) => row.freelancer_id === freelancerId)
     .map((row) => applicationRecord(row, jobs, freelancers))
     .filter((row): row is ApplicationRecord => Boolean(row))

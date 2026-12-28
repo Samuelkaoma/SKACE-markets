@@ -83,6 +83,24 @@ export function initializeSchema(database: DatabaseSync) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS work_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      area_id TEXT NOT NULL,
+      travel_km INTEGER NOT NULL,
+      available INTEGER NOT NULL,
+      services_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- A quick task is a job with a fixed price that the first suitable worker can accept.
+    CREATE TABLE IF NOT EXISTS quick_tasks (
+      job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+      service_id TEXT NOT NULL,
+      area_id TEXT,
+      directions TEXT NOT NULL,
+      offered_to TEXT REFERENCES users(id) ON DELETE SET NULL
+    );
+
     CREATE TABLE IF NOT EXISTS applications (
       id TEXT PRIMARY KEY,
       job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
