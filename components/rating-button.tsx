@@ -37,7 +37,7 @@ export function RatingButton({ userId, name, rating }: { userId: string; name: s
         className="inline-flex items-center gap-1 rounded text-sm text-muted-foreground tabular-nums underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`${name} is rated ${rating.toFixed(1)} of 5. Read the reviews`}
       >
-        <Star className="size-3.5 fill-amber-300 text-amber-300" aria-hidden />
+        <Star className="size-3.5 fill-star text-star" aria-hidden />
         {rating.toFixed(1)} of 5
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -46,7 +46,7 @@ export function RatingButton({ userId, name, rating }: { userId: string; name: s
           <DialogDescription>From people who finished a paid job together. Nobody can change them.</DialogDescription>
         </DialogHeader>
         {failed ? (
-          <p className="text-sm text-amber-300">The reviews could not be loaded. Close this and try again.</p>
+          <p className="text-sm text-warn">The reviews could not be loaded. Close this and try again.</p>
         ) : !reviews ? (
           <p className="text-sm text-muted-foreground">Loading reviews.</p>
         ) : reviews.length === 0 ? (

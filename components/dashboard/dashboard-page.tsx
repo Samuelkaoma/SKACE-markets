@@ -55,9 +55,9 @@ export function DashboardPage({
 
         <Tabs id="work" value={tab} onValueChange={setTab} className="min-w-0 scroll-mt-20 gap-5">
           <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
-            <TabsList className="h-10">
+            <TabsList>
               {tabs.map(({ id, label, count }) => (
-                <TabsTrigger key={id} value={id} className="px-3 data-[state=active]:bg-secondary dark:data-[state=active]:bg-secondary">
+                <TabsTrigger key={id} value={id}>
                   {label}
                   {count !== undefined && (
                     <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
