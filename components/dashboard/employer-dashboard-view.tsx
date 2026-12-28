@@ -315,11 +315,14 @@ function attention(data: EmployerDashboardSnapshot): AttentionItem[] {
   const reports = data.findings
     .filter((finding) => finding.status === "waiting")
     .map((finding) => ({ id: finding.id, tab: "hunts", text: `Check the report from ${finding.finderName}: ${finding.title}` }))
+  const leftovers = data.hunts
+    .filter((hunt) => hunt.status !== "open" && hunt.free > 0)
+    .map((hunt) => ({ id: hunt.id, tab: "hunts", text: `Take back ${formatMoney(hunt.free)} left in ${hunt.title}` }))
   const waiting = waitingApplicants(data).length
 
   return waiting
-    ? [...hires, ...reports, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }]
-    : [...hires, ...reports]
+    ? [...hires, ...reports, ...leftovers, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }]
+    : [...hires, ...reports, ...leftovers]
 }
 
 export function EmployerDashboardView({

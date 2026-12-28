@@ -25,7 +25,7 @@ which git ignores. Sign in as the demo admin to reset it.
 | `SKACE_DATABASE_PATH` | Uses another database file |
 | `SKACE_DEMO=1` | Turns demo mode on in production. It is always on while developing |
 | `SKACE_ADMIN_EMAIL`, `SKACE_ADMIN_PASSWORD` | Creates the first admin when demo mode is off. At least 14 characters. If it cannot be made, the server log says why |
-| `SKACE_PROXIES` | How many proxies sit in front of the app, 1 by default. Sign-in limits use it to find the real address |
+| `SKACE_PROXIES` | How many proxies sit in front of the app, 1 by default. The limits on each address need a proxy in front, and the right number here. Too high or too low, and all visitors share one limit |
 
 **Demo mode lets anyone become the admin with one click.** It also adds sample data, practice money
 and the reset button. Never turn it on where real people have accounts, and start a live site with a new database, or the

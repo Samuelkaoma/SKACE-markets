@@ -51,7 +51,8 @@ export default async function RootLayout({
           {children}
           <Toaster position="bottom-center" />
         </ThemeProvider>
-        <Analytics />
+        {/* Its script only exists on Vercel. */}
+        {process.env.VERCEL && <Analytics />}
       </body>
     </html>
   )

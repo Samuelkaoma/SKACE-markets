@@ -11,6 +11,7 @@ import { POST as signUpRoute } from "@/app/api/auth/signup/route"
 import { POST as scamRoute } from "@/app/api/scam-check/route"
 import { clearAndReseedDatabase, getDatabase } from "@/lib/server/database"
 import { createFirstAdmin } from "@/lib/server/db/first-admin"
+import { clientAddress } from "@/lib/server/api"
 import { limitRate } from "@/lib/server/rate-limit"
 import { suspendAccount } from "@/lib/server/moderation-service"
 import { proxy } from "@/proxy"
@@ -145,10 +146,19 @@ test("a new server makes one admin, and only with a long password", (t) => {
   assert.equal(admins(), 0)
   env.SKACE_ADMIN_EMAIL = "admin@example.test"
   env.SKACE_ADMIN_PASSWORD = "too short"
-  t.mock.method(console, "error", () => {})
+  const log = t.mock.method(console, "error", () => {})
   createFirstAdmin(getDatabase())
   assert.equal(admins(), 0)
   env.SKACE_ADMIN_PASSWORD = "a long test admin password"
+  env.SKACE_ADMIN_EMAIL = "admin"
+  createFirstAdmin(getDatabase())
+  delete env.SKACE_ADMIN_EMAIL
+  createFirstAdmin(getDatabase())
+  assert.equal(admins(), 0)
+  assert.ok(!JSON.stringify(log.mock.calls.map((call) => call.arguments)).includes("test admin password"))
+  assert.equal(log.mock.callCount(), 3)
+
+  env.SKACE_ADMIN_EMAIL = "admin@example.test"
   // Someone already has the address. The site must start, and they must not become an admin.
   getDatabase().prepare("UPDATE users SET email = 'admin@example.test' WHERE id = ?").run(EMPLOYER)
   createFirstAdmin(getDatabase())
@@ -159,6 +169,23 @@ test("a new server makes one admin, and only with a long password", (t) => {
   createFirstAdmin(getDatabase())
   createFirstAdmin(getDatabase())
   assert.equal(admins(), 1)
+})
+
+test("the address limit follows the number of proxies", (t) => {
+  t.after(() => delete process.env.SKACE_PROXIES)
+  const seen = (list?: string) =>
+    clientAddress(new Request("http://test.localhost", { headers: list ? { "x-forwarded-for": list } : {} }))
+  assert.equal(seen("1.1.1.1, 2.2.2.2, 3.3.3.3"), "3.3.3.3")
+  process.env.SKACE_PROXIES = "2"
+  assert.equal(seen("1.1.1.1, 2.2.2.2, 3.3.3.3"), "2.2.2.2")
+  process.env.SKACE_PROXIES = "nonsense"
+  assert.equal(seen("1.1.1.1, 3.3.3.3"), "3.3.3.3")
+  assert.equal(seen(), "unknown")
+})
+
+test("sign-ups are limited across all addresses", async () => {
+  for (let i = 0; i < 300; i++) limitRate("signup", 300, 60)
+  assert.equal((await send(signUpRoute, account)).status, 429)
 })
 
 test("a very large request is refused", async () => {

@@ -10,9 +10,10 @@ import { getEmployerDashboardSnapshot, getFreelancerDashboardSnapshot } from "@/
 import { clearAndReseedDatabase, getDatabase } from "@/lib/server/database"
 import { getFreelancerById } from "@/lib/server/marketplace-repository"
 import { leaveHire, openHireDispute, releaseHireEscrow, submitHireWork } from "@/lib/server/marketplace-service"
+import { suspendAccount, takeDown } from "@/lib/server/moderation-service"
 import { createOffer, listOffers, orderOffer, setOfferActive } from "@/lib/server/offer-service"
 import { updateWorkSettings } from "@/lib/server/quick-task-service"
-import { allMoney, EMPLOYER, listOffer, order, OTHER_WORKER, refused, wallet, WORKER } from "@/tests/helpers"
+import { ADMIN, allMoney, EMPLOYER, listOffer, order, OTHER_WORKER, refused, wallet, WORKER } from "@/tests/helpers"
 
 let start = 0
 beforeEach(() => {
@@ -212,6 +213,36 @@ test("a finder paid for a lower level can ask an admin for the difference", () =
   assert.equal(kept.canAskAdmin, false)
   closeHunt({ huntId, ownerId: EMPLOYER })
   assert.equal(wallet(WORKER), before + kwacha(350))
+  assert.equal(allMoney(), start)
+})
+
+test("an admin can settle for a suspended owner, and leftovers of a removed hunt can be taken back", () => {
+  const before = wallet(EMPLOYER)
+  const huntId = hunt()
+  const waiting = report(huntId, "high")
+  const refusedId = report(huntId, "low")
+  decideFinding({ findingId: refusedId, ownerId: EMPLOYER, decision: no() })
+  takeDown({ kind: "hunt", id: huntId, reason: "Not theirs to test", adminId: ADMIN })
+  suspendAccount({ id: EMPLOYER, reason: "Not theirs to test", adminId: ADMIN })
+
+  later(waiting, 8)
+  askAdminAboutFinding({ findingId: waiting, finderId: WORKER })
+  settleAppeal({ findingId: waiting, decision: { accept: true, severity: "high" } })
+  assert.equal(wallet(EMPLOYER), before - kwacha(350))
+
+  later(refusedId, 4)
+  assert.equal(closeHunt({ huntId, ownerId: EMPLOYER }).returned, kwacha(50))
+  assert.equal(allMoney(), start)
+})
+
+test("an owner can pay a higher level than the finder asked for, and that is final", () => {
+  const before = wallet(WORKER)
+  const huntId = hunt()
+  const findingId = report(huntId, "low")
+  decideFinding({ findingId, ownerId: EMPLOYER, decision: { accept: true, severity: "high" } })
+  assert.equal(wallet(WORKER), before + kwacha(300))
+  refused("conflict", () => askAdminAboutFinding({ findingId, finderId: WORKER }))
+  assert.equal(closeHunt({ huntId, ownerId: EMPLOYER }).returned, kwacha(300))
   assert.equal(allMoney(), start)
 })
 

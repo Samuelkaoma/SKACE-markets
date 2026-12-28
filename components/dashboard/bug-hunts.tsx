@@ -102,13 +102,15 @@ export function FindingCard({ finding, canDecide }: { finding: FindingView; canD
   const [severity, setSeverity] = useState<Severity>(finding.severity)
   const [reason, setReason] = useState<RejectReason>("not-real")
   const [reply, setReply] = useState("")
+  // The owner paid a lower level, and the finder asked an admin for more.
+  const partPaid = finding.paid > 0
 
   const refuse = (event: FormEvent) => {
     event.preventDefault()
     void run(
       "/api/findings/decide",
       { findingId: finding.id, accept: false, reason, reply },
-      "Refused. The finder sees your answer.",
+      partPaid ? "Settled. The finder keeps what was paid." : "Refused. The finder sees your answer.",
     )
   }
 
@@ -118,8 +120,8 @@ export function FindingCard({ finding, canDecide }: { finding: FindingView; canD
         <div className="min-w-0">
           <h3 className="font-semibold text-balance break-words">{finding.title}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {finding.finderName}, for {finding.huntTitle}. They call it {finding.severity}.
-            {finding.paid > 0 && ` ${formatMoney(finding.paid)} is already paid.`}
+            {finding.finderName}, for {finding.huntTitle}. {finding.paid >= finding.claimed ? "Settled as" : "They call it"} {finding.severity}.
+            {finding.paid > 0 && ` ${formatMoney(finding.paid)} is ${canDecide ? "already " : ""}paid.`}
           </p>
         </div>
         <Pill tone={STATUS[finding.status].tone}>{STATUS[finding.status].label}</Pill>
@@ -139,17 +141,21 @@ export function FindingCard({ finding, canDecide }: { finding: FindingView; canD
             <ConfirmButton
               pending={pending}
               title={`Pay ${finding.finderName} for a ${severity} problem?`}
-              description="The reward comes out of the pot. This cannot be undone."
+              description={
+                partPaid
+                  ? `${formatMoney(finding.paid)} is already paid, so only the difference comes out of the pot. This cannot be undone.`
+                  : "The reward comes out of the pot. This cannot be undone."
+              }
               confirmLabel="Accept and pay"
               onConfirm={() =>
-                void run("/api/findings/decide", { findingId: finding.id, accept: true, severity }, "Accepted and paid.")
+                void run("/api/findings/decide", { findingId: finding.id, accept: true, severity }, partPaid ? "Settled at this level." : "Accepted and paid.")
               }
             >
               Accept and pay
             </ConfirmButton>
           </div>
           <form onSubmit={refuse} className="grid gap-3">
-            <Field label="Or refuse it because">
+            <Field label={partPaid ? "Or refuse to pay more because" : "Or refuse it because"}>
               {(id) => (
                 <Select id={id} value={reason} onChange={(event) => setReason(event.target.value as RejectReason)}>
                   {REJECT_REASONS.map((item) => (
@@ -163,7 +169,9 @@ export function FindingCard({ finding, canDecide }: { finding: FindingView; canD
                 <Textarea id={id} required minLength={16} maxLength={1000} value={reply} onChange={(event) => setReply(event.target.value)} />
               )}
             </Field>
-            <SubmitButton pending={pending} variant="outline" className="justify-self-start">Refuse</SubmitButton>
+            <SubmitButton pending={pending} variant="outline" className="justify-self-start">
+              {partPaid ? "Keep the lower level" : "Refuse"}
+            </SubmitButton>
           </form>
         </div>
       )}
@@ -242,7 +250,7 @@ export function OwnerHunts({ hunts, findings }: { hunts: ListedHunt[]; findings:
                   {hunt.status === "open"
                     ? `${formatMoney(hunt.pot)} in the pot, ${formatMoney(hunt.free)} free for new reports`
                     : hunt.status === "removed" ? "Taken down by an admin" : "Closed"}
-                  {hunt.status !== "open" && hunt.pot > 0 && `, ${formatMoney(hunt.pot)} is set aside for reports that are not settled`}
+                  {hunt.status !== "open" && hunt.pot > hunt.free && `, ${formatMoney(ngwee(hunt.pot - hunt.free))} is set aside for reports that are not settled`}
                 </p>
               </div>
               {hunt.status === "open" && (
@@ -251,7 +259,7 @@ export function OwnerHunts({ hunts, findings }: { hunts: ListedHunt[]; findings:
                   size="sm"
                   pending={pending}
                   title={`Close ${hunt.title}?`}
-                  description={`No new reports can come in, and ${formatMoney(hunt.free)} goes back to your wallet.${hunt.pot > hunt.free ? ` ${formatMoney(ngwee(hunt.pot - hunt.free))} stays set aside until the last reports are settled.` : ""}`}
+                  description={`No new reports can come in, and ${formatMoney(hunt.free)} goes back to your wallet.${hunt.pot > hunt.free ? ` ${formatMoney(ngwee(hunt.pot - hunt.free))} stays set aside until the last reports are settled. Come back then to take back what is left.` : ""}`}
                   confirmLabel="Close it"
                   onConfirm={() => void run("/api/hunts/close", { huntId: hunt.id }, "Closed. No new reports can come in.")}
                 >

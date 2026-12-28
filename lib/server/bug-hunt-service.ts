@@ -320,8 +320,8 @@ export function settleAppeal(input: { findingId: string; decision: FindingDecisi
 }
 
 /**
- * Stops new reports at once and returns the money nobody has a claim on. The rest follows
- * when the last reports are settled. Call it inside a transaction.
+ * Stops new reports at once and returns the money nobody has a claim on. The rest
+ * follows when a report is settled, or when the owner takes it back after the time to object. Call it inside a transaction.
  */
 export function endHunt(huntId: string, status: "closing" | "removed") {
   const hunt = requireHunt(huntId)

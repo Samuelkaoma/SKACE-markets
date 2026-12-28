@@ -74,6 +74,12 @@ const personName = z.string().trim().min(2).max(60)
 
 export const SignInSchema = z.object({ email, password: z.string().min(1).max(128) })
 
+/** The same rules as signing in, so the first admin can always get in. */
+export const FirstAdminSchema = z.object({
+  SKACE_ADMIN_EMAIL: email,
+  SKACE_ADMIN_PASSWORD: z.string().min(14, "Use at least 14 characters.").max(128),
+})
+
 export const SignUpSchema = z
   .object({
     role: z.enum(["freelancer", "employer"]),
