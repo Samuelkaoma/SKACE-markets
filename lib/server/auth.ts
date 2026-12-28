@@ -176,12 +176,14 @@ export async function signIn(input: { email: string; password: string; address: 
   if (!account || !correct) {
     throw new DomainError("unauthorized", "That email and password do not match.")
   }
-  ensureSamePassword(account)
 
-  ensureNotSuspended(account.id)
-  clearRate(own)
-  clearRate(all)
-  return startSession(account)
+  return inTransaction(() => {
+    ensureSamePassword(account)
+    ensureNotSuspended(account.id)
+    clearRate(own)
+    clearRate(all)
+    return startSession(account)
+  })
 }
 
 /** Checking a password takes a moment. A reset in that time must win over the old password. */
