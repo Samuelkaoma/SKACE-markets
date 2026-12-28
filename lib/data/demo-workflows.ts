@@ -10,7 +10,7 @@ import type {
   TrustEvent,
 } from "@/lib/types"
 
-export const jobPostings: Omit<Job, "isQuickTask">[] = [
+export const jobPostings: Omit<Job, "kind">[] = [
   {
     id: "job-001",
     employerId: "employer-001",
@@ -439,7 +439,7 @@ export const disputeSeeds: MarketplaceDispute[] = [
   },
 ]
 
-export const fraudFlags: FraudFlag[] = [
+export const fraudFlags: Omit<FraudFlag, "target" | "canSuspend">[] = [
   {
     id: "flag-001",
     account: "Account #4821",

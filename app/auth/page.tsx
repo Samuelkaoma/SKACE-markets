@@ -1,31 +1,21 @@
 import { redirect } from "next/navigation"
 
-import { DemoAuthPanel } from "@/components/auth/demo-auth-panel"
-import { LandingNav } from "@/components/landing-nav"
-import { ParticleBackground } from "@/components/particle-background"
-import { GlassCard } from "@/components/glass-card"
+import { AuthPanel } from "@/components/auth/auth-panel"
+import { DashboardTopbar } from "@/components/dashboard-topbar"
 import { getCurrentSessionUser } from "@/lib/server/auth"
 import { listDemoAccounts } from "@/lib/server/marketplace-repository"
 
-export const dynamic = "force-dynamic"
-
 export default async function AuthPage() {
   const session = await getCurrentSessionUser()
-
-  if (session) {
-    redirect(session.dashboardPath)
-  }
+  if (session) redirect(session.dashboardPath)
 
   return (
-    <div className="animated-gradient relative min-h-screen overflow-hidden">
-      <ParticleBackground />
-      <LandingNav />
-
-      <div className="relative z-10 mx-auto max-w-7xl px-6 pb-20 pt-28">
-        <GlassCard glow className="p-6 md:p-8">
-          <DemoAuthPanel accounts={listDemoAccounts()} />
-        </GlassCard>
-      </div>
-    </div>
+    <>
+      <DashboardTopbar session={null} />
+      <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-8 sm:px-6">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Join SKACE Markets</h1>
+        <AuthPanel accounts={listDemoAccounts()} />
+      </main>
+    </>
   )
 }

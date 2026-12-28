@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
@@ -7,9 +7,15 @@ import { NextResponse } from "next/server"
 import type { SessionUser, UserRole } from "@/lib/types"
 import { DomainError } from "@/lib/domain/errors"
 import { getDatabase, nowIso } from "@/lib/server/database"
+import { isDemoMode } from "@/lib/server/demo-mode"
+import { hashPassword, passwordMatches } from "@/lib/server/passwords"
+import { clearRate, limitRate } from "@/lib/server/rate-limit"
 
 const SESSION_COOKIE = "skace_session"
 const SESSION_DURATION_DAYS = 7
+
+/** The database only holds a hash, so a copy of it cannot be used to sign in as anyone. */
+const hashToken = (token: string) => createHash("sha256").update(token).digest("base64url")
 
 interface SessionRow {
   id: string
@@ -55,9 +61,12 @@ function getSessionRow(sessionId: string): SessionRow | null {
         FROM sessions
         INNER JOIN users ON users.id = sessions.user_id
         WHERE sessions.id = ? AND sessions.expires_at > ?
+          -- A demo account, which has no password, stops working when demo mode is turned off.
+          AND (? = 1 OR users.id IN (SELECT user_id FROM credentials))
+          AND users.id NOT IN (SELECT user_id FROM suspensions)
       `,
     )
-    .get(sessionId, nowIso()) as SessionRow | undefined
+    .get(hashToken(sessionId), nowIso(), isDemoMode() ? 1 : 0) as SessionRow | undefined
 
   return row ?? null
 }
@@ -99,9 +108,30 @@ export async function requireRole(role: UserRole): Promise<SessionUser> {
   return session
 }
 
-export function createSessionForDemoUser(userId: string, demoCode: string) {
+function startSession(row: SessionRow) {
   const database = getDatabase()
-  const row = database
+  const token = randomBytes(32).toString("base64url")
+  const createdAt = nowIso()
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString()
+
+  database.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(createdAt)
+  database
+    .prepare("INSERT INTO sessions (id, user_id, role, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+    .run(hashToken(token), row.id, row.role, createdAt, expiresAt)
+
+  return { sessionId: token, expiresAt, user: toSessionUser(row) }
+}
+
+function ensureNotSuspended(userId: string) {
+  if (getDatabase().prepare("SELECT 1 FROM suspensions WHERE user_id = ?").get(userId)) {
+    throw new DomainError("forbidden", "This account is suspended.")
+  }
+}
+
+export function createSessionForDemoUser(userId: string, demoCode: string) {
+  if (!isDemoMode()) throw new DomainError("not_found", "Demo accounts are switched off.")
+
+  const row = getDatabase()
     .prepare(
       `
         SELECT id, role, name, email, company, headline
@@ -115,24 +145,61 @@ export function createSessionForDemoUser(userId: string, demoCode: string) {
     throw new DomainError("unauthorized", "Demo account or access code was not recognised.")
   }
 
-  const sessionId = randomBytes(32).toString("base64url")
-  const createdAt = nowIso()
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString()
+  ensureNotSuspended(row.id)
+  return startSession(row)
+}
 
-  database
+type AccountRow = SessionRow & { password_hash: string | null }
+
+const accountBy = (column: "id" | "email", value: string) =>
+  getDatabase()
     .prepare(
       `
-        INSERT INTO sessions (id, user_id, role, created_at, expires_at)
-        VALUES (?, ?, ?, ?, ?)
+        SELECT users.id, role, name, email, company, headline, password_hash
+        FROM users LEFT JOIN credentials ON credentials.user_id = users.id
+        WHERE users.${column} = ?
       `,
     )
-    .run(sessionId, row.id, row.role, createdAt, expiresAt)
+    .get(value) as AccountRow | undefined
 
-  return {
-    sessionId,
-    expiresAt,
-    user: toSessionUser(row),
+export async function signIn(input: { email: string; password: string; address: string }) {
+  // Tight for one address, loose for the account, so a stranger cannot easily lock the owner out.
+  const own = `login:${input.email}:${input.address}`
+  const all = `login:${input.email}`
+  limitRate(`login-from:${input.address}`, 60, 15)
+  limitRate(own, 10, 15)
+  limitRate(all, 50, 15)
+
+  const account = accountBy("email", input.email)
+  const correct = await passwordMatches(input.password, account?.password_hash ?? null)
+  if (!account || !correct) {
+    throw new DomainError("unauthorized", "That email and password do not match.")
   }
+
+  ensureNotSuspended(account.id)
+  clearRate(own)
+  clearRate(all)
+  return startSession(account)
+}
+
+export function startSessionFor(userId: string) {
+  return startSession(accountBy("id", userId)!)
+}
+
+/** Signs out everywhere, so a stolen session ends when the password changes. */
+export async function changePassword(input: { userId: string; current: string; next: string }) {
+  limitRate(`password:${input.userId}`, 10, 15)
+
+  const account = accountBy("id", input.userId)
+  if (!(await passwordMatches(input.current, account?.password_hash ?? null))) {
+    throw new DomainError("rejected", "Your current password is not right.")
+  }
+
+  const hash = await hashPassword(input.next)
+  const database = getDatabase()
+  database.prepare("UPDATE credentials SET password_hash = ? WHERE user_id = ?").run(hash, input.userId)
+  database.prepare("DELETE FROM sessions WHERE user_id = ?").run(input.userId)
+  return startSession(account!)
 }
 
 export async function destroyCurrentSession() {
@@ -143,7 +210,7 @@ export async function destroyCurrentSession() {
     return
   }
 
-  getDatabase().prepare("DELETE FROM sessions WHERE id = ?").run(sessionId)
+  getDatabase().prepare("DELETE FROM sessions WHERE id = ?").run(hashToken(sessionId))
 }
 
 export function attachSessionCookie(response: NextResponse, sessionId: string, expiresAt: string) {

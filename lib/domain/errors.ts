@@ -1,4 +1,4 @@
-export type DomainErrorKind = "unauthorized" | "forbidden" | "not_found" | "conflict" | "rejected"
+export type DomainErrorKind = "unauthorized" | "forbidden" | "not_found" | "conflict" | "rejected" | "too_many"
 
 /**
  * A business rule said no. The message is safe to show to the user.

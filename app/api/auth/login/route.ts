@@ -1,20 +1,12 @@
-import { NextResponse } from "next/server"
-
-import { DemoLoginSchema } from "@/lib/contracts/api"
-import { attachSessionCookie, createSessionForDemoUser } from "@/lib/server/auth"
-import { parseBody, withErrorBoundary } from "@/lib/server/api"
+import { SignInSchema } from "@/lib/contracts/api"
+import { clientAddress, ok, parseBody, withErrorBoundary } from "@/lib/server/api"
+import { attachSessionCookie, signIn } from "@/lib/server/auth"
 
 export async function POST(request: Request) {
   return withErrorBoundary(async () => {
-    const { userId, demoCode } = await parseBody(request, DemoLoginSchema)
-    const session = createSessionForDemoUser(userId, demoCode)
-    const response = NextResponse.json({
-      success: true,
-      data: {
-        user: session.user,
-      },
-    })
+    const input = await parseBody(request, SignInSchema)
+    const session = await signIn({ ...input, address: clientAddress(request) })
 
-    return attachSessionCookie(response, session.sessionId, session.expiresAt)
+    return attachSessionCookie(ok({ user: session.user }), session.sessionId, session.expiresAt)
   })
 }

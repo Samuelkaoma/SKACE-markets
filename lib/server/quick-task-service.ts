@@ -12,20 +12,17 @@ import { formatMoney, sumMoney, type Ngwee } from "@/lib/money"
 import { inTransaction } from "@/lib/server/database"
 import {
   addActivityLog,
-  createApplication,
-  createHire,
   createJob,
   getEmployerById,
   getFreelancerById,
   getJobById,
   getWalletSnapshot,
+  listCustomerRatings,
   listFreelancers,
   listJobs,
-  updateApplicationStatus,
-  updateEmployerSignals,
   updateJobStatus,
 } from "@/lib/server/marketplace-repository"
-import { holdMoney, reportSeriousRisk } from "@/lib/server/marketplace-service"
+import { reportSeriousRisk, startPaidWork } from "@/lib/server/marketplace-service"
 import {
   createQuickTask,
   getWorkSettings,
@@ -35,6 +32,7 @@ import {
   saveWorkSettings,
   sumOpenQuickTasks,
 } from "@/lib/server/quick-task-repository"
+import { isSuspended } from "@/lib/server/suspensions"
 import type { ScamResult } from "@/lib/types"
 
 export interface NearbyWorker {
@@ -53,7 +51,9 @@ export interface NearbyTask {
   id: string
   title: string
   description: string
+  customerId: string
   company: string
+  customerRating: number
   service: string
   price: Ngwee
   distanceKm: number | null
@@ -88,7 +88,8 @@ export function findNearbyWorkers(needed: WorkNeeded): NearbyWorker[] {
   return listFreelancers()
     .flatMap((worker) => {
       const own = settings.get(worker.id)
-      const match = own && !busy.has(worker.id) ? matchWorker(own, needed) : null
+      const free = own && !busy.has(worker.id) && !isSuspended(worker.id)
+      const match = free ? matchWorker(own, needed) : null
       return match ? [{ ...worker, distanceKm: match.distanceKm }] : []
     })
     .sort(closestFirst)
@@ -171,6 +172,7 @@ export function postQuickTask(input: {
       scamCheck,
       { id: employer.id, name: employer.company },
       `Quick task "${input.title}"`,
+      { kind: "job", id: job.id },
     )
     addActivityLog(employer.id, "Posted a quick task", input.title, "HIRING")
 
@@ -187,6 +189,7 @@ export function listTasksNear(freelancerId: string): NearbyTask[] {
   if (!settings || listBusyWorkerIds().has(freelancerId)) return []
 
   const tasks = listQuickTasks()
+  const ratings = listCustomerRatings()
   const riskOrder = (task: NearbyTask) => (task.scamCheck.level === "low" ? 0 : task.scamCheck.score)
 
   return listJobs()
@@ -205,7 +208,9 @@ export function listTasksNear(freelancerId: string): NearbyTask[] {
           id: job.id,
           title: job.title,
           description: job.description,
+          customerId: job.employerId,
           company: job.company,
+          customerRating: ratings.get(job.employerId) ?? 0,
           service: getService(task.serviceId).label,
           price: job.budgetMax,
           distanceKm: match.distanceKm,
@@ -256,37 +261,7 @@ export function acceptQuickTask(input: { taskId: string; freelancerId: string })
       "The customer cannot cover this task right now.",
     )
 
-    const employer = getEmployerById(job.employerId)
-    ensure(employer, "not_found", "Employer profile was not found.")
-
-    const application = createApplication({
-      jobId: job.id,
-      employerId: employer.id,
-      freelancerId: worker.id,
-      coverLetter: "Accepted this quick task.",
-      proposedRate: job.budgetMax,
-      rateType: "fixed",
-      estimatedDays: 1,
-      fitScore: 100,
-    })
-    ensure(application, "not_found", "The task could not be read back after saving.")
-    updateApplicationStatus(application.id, "hired")
-    updateJobStatus(job.id, "in_progress")
-
-    const hire = createHire({
-      jobId: job.id,
-      applicationId: application.id,
-      employerId: employer.id,
-      freelancerId: worker.id,
-      amount: job.budgetMax,
-      currency: job.currency,
-      scopeSummary: job.description,
-    })
-    ensure(hire, "not_found", "The task could not be read back after saving.")
-    updateEmployerSignals(employer.id, { hiresThisQuarter: employer.hiresThisQuarter + 1 })
-    holdMoney(hire)
-
-    return { hireId: hire.id }
+    return { hireId: startPaidWork(job, worker.id, "Accepted this quick task.").id }
   })
 }
 

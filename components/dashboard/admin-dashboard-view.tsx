@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Area, AreaChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
+import { AccountPanel } from "@/components/dashboard/account-panel"
+import { FindingCard } from "@/components/dashboard/bug-hunts"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import {
   chartAxis,
@@ -16,9 +18,11 @@ import {
   Pill,
   type AttentionItem,
 } from "@/components/dashboard/primitives"
+import { FlagsPanel } from "@/components/dashboard/flags-panel"
 import { Textarea } from "@/components/ui/textarea"
 import { useAction } from "@/hooks/use-action"
 import { formatMoney } from "@/lib/money"
+import type { AccountProfile } from "@/lib/server/account-service"
 import type { AdminDashboardSnapshot } from "@/lib/server/dashboard-service"
 import type { SessionUser } from "@/lib/types"
 
@@ -113,8 +117,6 @@ function DisputeCard({ dispute }: { dispute: Dispute }) {
   )
 }
 
-const SEVERITY_TONE = { low: "neutral", medium: "warn", high: "bad", critical: "bad" } as const
-
 function ResetPanel() {
   const router = useRouter()
   const { run, pending } = useAction()
@@ -142,18 +144,27 @@ function ResetPanel() {
 
 export function AdminDashboardView({
   data,
+  account,
   session,
 }: {
   data: AdminDashboardSnapshot
+  account: AccountProfile
   session: SessionUser
 }) {
   const open = data.disputes.filter((dispute) => dispute.status !== "RESOLVED")
   const settled = data.disputes.filter((dispute) => dispute.status === "RESOLVED")
-  const attention: AttentionItem[] = open.map((dispute) => ({
-    id: dispute.id,
-    tab: "disputes",
-    text: `Decide who gets ${formatMoney(dispute.amount)} for ${dispute.jobTitle}`,
-  }))
+  const attention: AttentionItem[] = [
+    ...open.map((dispute) => ({
+      id: dispute.id,
+      tab: "disputes",
+      text: `Decide who gets ${formatMoney(dispute.amount)} for ${dispute.jobTitle}`,
+    })),
+    ...data.appeals.map((finding) => ({
+      id: finding.id,
+      tab: "appeals",
+      text: `Decide if ${finding.finderName} is paid for ${finding.title}`,
+    })),
+  ]
 
   return (
     <DashboardPage
@@ -180,25 +191,23 @@ export function AdminDashboardView({
             ),
         },
         {
+          id: "appeals",
+          label: "Bug reports",
+          count: data.appeals.length,
+          content: () =>
+            data.appeals.length === 0 ? (
+              <EmptyState title="No bug reports to decide">Finders can ask you when an owner refuses or does not answer.</EmptyState>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2">
+                {data.appeals.map((finding) => <FindingCard key={finding.id} finding={finding} canDecide />)}
+              </div>
+            ),
+        },
+        {
           id: "flags",
           label: "Flags",
           count: data.recentFlags.length,
-          content: () => (
-            <ul className="divide-y rounded-xl border bg-card">
-              {data.recentFlags.map((flag) => (
-                <li key={flag.id} className="flex items-start justify-between gap-6 px-5 py-4">
-                  <div className="min-w-0">
-                    <p className="font-medium">
-                      {flag.account} <span className="font-normal text-muted-foreground">{flag.type}</span>
-                    </p>
-                    <p className="mt-1 text-sm text-pretty break-words">{flag.reason}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{flag.detectedAt}</p>
-                  </div>
-                  <Pill tone={SEVERITY_TONE[flag.severity]}>{flag.severity}</Pill>
-                </li>
-              ))}
-            </ul>
-          ),
+          content: () => <FlagsPanel flags={data.recentFlags} suspended={data.suspended} actions={data.actions} />,
         },
         {
           id: "trends",
@@ -240,7 +249,8 @@ export function AdminDashboardView({
             </div>
           ),
         },
-        { id: "demo", label: "Demo", content: () => <ResetPanel /> },
+        ...(data.demo ? [{ id: "demo", label: "Demo", content: () => <ResetPanel /> }] : []),
+        { id: "account", label: "Account", content: () => <AccountPanel account={account} role={session.role} /> },
       ]}
     />
   )

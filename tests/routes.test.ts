@@ -103,10 +103,12 @@ test("a quick task can be posted, found and accepted through the routes", async 
   assert.equal((await send(cancelTaskRoute, { taskId: id })).status, 409)
 })
 
-test("public job matches do not reveal who applied", async () => {
-  const response = await recommendationRoute(
-    new Request("http://test.localhost/api/recommendation?userId=freelancer-001"),
-  )
+test("job matches are only for the signed-in worker and do not reveal who applied", async () => {
+  assert.equal((await recommendationRoute()).status, 401)
+  signIn("employer-001")
+  assert.equal((await recommendationRoute()).status, 403)
+  signIn("freelancer-001")
+  const response = await recommendationRoute()
   const body = await response.text()
 
   assert.equal(response.status, 200)

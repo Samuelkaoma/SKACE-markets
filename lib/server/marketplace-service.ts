@@ -7,6 +7,7 @@ import { ensure } from "@/lib/domain/errors"
 import { createEscrowHold } from "@/lib/finance/escrowEngine"
 import { formatMoney, sumMoney, type Ngwee } from "@/lib/money"
 import { inTransaction } from "@/lib/server/database"
+import { isSuspended } from "@/lib/server/suspensions"
 import {
   addActivityLog,
   addTrustEvent,
@@ -25,6 +26,7 @@ import {
   getFreelancerById,
   getHireById,
   getJobById,
+  getReviewCount,
   listReviewsForUser,
   raiseFraudFlag,
   transitionEscrow,
@@ -42,6 +44,8 @@ import type {
   EarningsPoint,
   EscrowRecord,
   EscrowStatus,
+  Job,
+  PostKind,
   ScamResult,
   TrustMetrics,
   TrustTimelinePoint,
@@ -87,29 +91,32 @@ function incrementWeeklyApplications(weeklyApplications: number[]) {
  * The only place a freelancer's reputation changes. The score always comes from the
  * metrics, so it can be explained, and the trust event records the real movement.
  */
-function recordFreelancerOutcome(
+export function recordFreelancerOutcome(
   freelancerId: string,
   outcome: {
     event: string
     note: string
     earned?: Ngwee
+    /** More money for work that was already counted. */
+    topUp?: boolean
     rating?: number
     reported?: boolean
+    thanked?: boolean
   },
 ) {
   const freelancer = getFreelancerById(freelancerId)
   ensure(freelancer, "not_found", "Freelancer profile was not found.")
 
-  const completed = outcome.earned !== undefined
+  const completed = outcome.earned !== undefined && !outcome.topUp
   const previousProjects = freelancer.completedProjects
   const completedProjects = previousProjects + (completed ? 1 : 0)
 
-  // A review always follows a completed hire, which is already in the project count.
+  // Only rated jobs count, so a finished job without a review never lowers the average.
+  const reviewCount = getReviewCount(freelancerId)
   const averageReview =
     outcome.rating === undefined
       ? freelancer.averageReview
-      : (freelancer.averageReview * Math.max(previousProjects - 1, 0) + outcome.rating) /
-        Math.max(previousProjects, 1)
+      : (freelancer.averageReview * reviewCount + outcome.rating) / (reviewCount + 1)
 
   const metrics: TrustMetrics = {
     ...freelancer.metrics,
@@ -118,6 +125,7 @@ function recordFreelancerOutcome(
       : freelancer.metrics.completionRate,
     peerReviewAvg: outcome.rating === undefined ? freelancer.metrics.peerReviewAvg : averageReview,
     reportCount: freelancer.metrics.reportCount + (outcome.reported ? 1 : 0),
+    forumActivity: freelancer.metrics.forumActivity + (outcome.thanked ? 1 : 0),
   }
 
   const trustScore = calculateTrustScore(metrics)
@@ -125,15 +133,16 @@ function recordFreelancerOutcome(
   updateFreelancerProfileState(freelancerId, {
     trustScore,
     metrics,
-    totalEarnings: completed
-      ? sumMoney([freelancer.totalEarnings, outcome.earned!])
+    totalEarnings: outcome.earned
+      ? sumMoney([freelancer.totalEarnings, outcome.earned])
       : freelancer.totalEarnings,
     completedProjects,
     averageReview,
+    reviewCount: reviewCount + (outcome.rating === undefined ? 0 : 1),
     averageResponseHours: freelancer.averageResponseHours,
     trustHistory: recordTrustPoint(freelancer.trustHistory, trustScore),
-    earningsHistory: completed
-      ? recordEarnings(freelancer.earningsHistory, outcome.earned!)
+    earningsHistory: outcome.earned
+      ? recordEarnings(freelancer.earningsHistory, outcome.earned)
       : freelancer.earningsHistory,
   })
 
@@ -187,12 +196,18 @@ function payFreelancer(hire: HireRecord, escrow: EscrowRecord, from: EscrowStatu
   )
 }
 
+/** Reopening a quick task or an order would let someone take the money without asking the customer. */
+function endJob(jobId: string) {
+  const job = getJobById(jobId)
+  const reopen = job?.kind === "job" && !isSuspended(job.employerId)
+  updateJobStatus(jobId, reopen ? "open" : "cancelled")
+}
+
 function refundEmployer(hire: HireRecord, escrow: EscrowRecord, note: string) {
   moveEscrow(escrow, "DISPUTED", "REFUNDED")
   creditWallet(hire.employerId, escrow.amount)
   updateHireStatus(hire.id, "cancelled")
-  // Reopening a quick task would let the next worker take the money without asking the customer.
-  updateJobStatus(hire.jobId, getJobById(hire.jobId)?.isQuickTask ? "cancelled" : "open")
+  endJob(hire.jobId)
   recordFreelancerOutcome(hire.freelancerId, { event: "DISPUTE_REFUND", note, reported: true })
 
   for (const userId of [hire.employerId, hire.freelancerId]) {
@@ -206,7 +221,12 @@ function refundEmployer(hire: HireRecord, escrow: EscrowRecord, note: string) {
 }
 
 /** The post still goes through: rules make mistakes, so a person decides what happens next. */
-export function reportSeriousRisk(scamCheck: ScamResult, author: { id: string; name: string }, where: string) {
+export function reportSeriousRisk(
+  scamCheck: ScamResult,
+  author: { id: string; name: string },
+  where: string,
+  target?: { kind: PostKind; id: string },
+) {
   if (!isSeriousRisk(scamCheck.level)) return
 
   raiseFraudFlag({
@@ -216,6 +236,7 @@ export function reportSeriousRisk(scamCheck: ScamResult, author: { id: string; n
     severity: scamCheck.level,
     confidence: scamCheck.score,
     reason: `${where}. ${scamCheck.reason}`,
+    target,
   })
 }
 
@@ -232,6 +253,7 @@ export function createMarketplaceJob(input: NewJobInput) {
       scamCheck,
       { id: employer.id, name: employer.company },
       `Job post "${job.title}"`,
+      { kind: "job", id: job.id },
     )
 
     addActivityLog(
@@ -254,7 +276,7 @@ export function applyToMarketplaceJob(
 
     ensure(freelancer, "not_found", "Freelancer profile was not found.")
     ensure(job, "not_found", "Job was not found.")
-    ensure(!job.isQuickTask, "conflict", "Quick tasks are accepted, not applied for.")
+    ensure(job.kind === "job", "conflict", "This work does not take applications.")
     ensure(job.status === "open", "conflict", "Only open jobs can receive new applications.")
     ensure(
       !job.applicantIds.includes(freelancer.id),
@@ -328,6 +350,7 @@ export function hireMarketplaceApplication(input: {
     ensure(job, "not_found", "Job was not found.")
     ensure(employer, "not_found", "Employer profile was not found.")
     ensure(job.status === "open", "conflict", "This job is no longer open for hiring.")
+    ensure(!isSuspended(application.freelancerId), "conflict", "This worker's account is suspended.")
 
     const hire = createHire({
       jobId: job.id,
@@ -389,6 +412,80 @@ export function holdMoney(hire: HireRecord) {
   )
 
   return escrow
+}
+
+/** For work with an agreed price: hires the worker and holds the money. Call it inside a transaction. */
+export function startPaidWork(job: Job, workerId: string, note: string) {
+  const employer = getEmployerById(job.employerId)
+  ensure(employer, "not_found", "Employer profile was not found.")
+
+  const application = createApplication({
+    jobId: job.id,
+    employerId: employer.id,
+    freelancerId: workerId,
+    coverLetter: note,
+    proposedRate: job.budgetMax,
+    rateType: "fixed",
+    estimatedDays: 1,
+    fitScore: 100,
+  })
+  ensure(application, "not_found", "The work could not be read back after saving.")
+  updateApplicationStatus(application.id, "hired")
+  updateJobStatus(job.id, "in_progress")
+
+  const hire = createHire({
+    jobId: job.id,
+    applicationId: application.id,
+    employerId: employer.id,
+    freelancerId: workerId,
+    amount: job.budgetMax,
+    currency: job.currency,
+    scopeSummary: job.description,
+  })
+  ensure(hire, "not_found", "The work could not be read back after saving.")
+  updateEmployerSignals(employer.id, { hiresThisQuarter: employer.hiresThisQuarter + 1 })
+  holdMoney(hire)
+
+  return hire
+}
+
+/**
+ * Either side can walk away before any money is held. After that only the worker can,
+ * because it sends the money back. A customer who is unhappy reports a problem instead.
+ */
+export function leaveHire(input: { hireId: string; userId: string }) {
+  return inTransaction(() => {
+    const hire = requireHire(input.hireId)
+    const byWorker = hire.freelancerId === input.userId
+
+    ensure(byWorker || hire.employerId === input.userId, "forbidden", "This is not your job.")
+    ensure(
+      hire.status === "active" || hire.status === "submitted",
+      "conflict",
+      "This job is already over.",
+    )
+
+    if (hire.escrow) {
+      ensure(byWorker, "forbidden", "The money is held. Report a problem and an admin will decide.")
+      moveEscrow(hire.escrow, "LOCKED", "REFUNDED")
+      creditWallet(hire.employerId, hire.escrow.amount)
+    }
+
+    updateHireStatus(hire.id, "cancelled")
+    updateApplicationStatus(hire.applicationId, byWorker ? "withdrawn" : "rejected")
+    endJob(hire.jobId)
+
+    for (const userId of [hire.employerId, hire.freelancerId]) {
+      addActivityLog(
+        userId,
+        "Job cancelled",
+        `${byWorker ? hire.freelancerName : hire.company} cancelled ${hire.jobTitle}`,
+        "HIRING",
+      )
+    }
+
+    return { cancelled: true }
+  })
 }
 
 export function fundHireEscrow(input: { hireId: string; employerId: string }) {

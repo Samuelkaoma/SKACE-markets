@@ -1,394 +1,119 @@
-"use client"
-
-import { motion } from "framer-motion"
 import Link from "next/link"
-import {
-  Activity,
-  ArrowRight,
-  Brain,
-  Briefcase,
-  Lock,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  Users,
-} from "lucide-react"
 
-import { GlassCard } from "@/components/glass-card"
-import { LandingNav } from "@/components/landing-nav"
-import { ParticleBackground } from "@/components/particle-background"
-import { TrustStudio } from "@/components/trust-studio"
+import { DashboardTopbar } from "@/components/dashboard-topbar"
+import { TrustPill } from "@/components/dashboard/primitives"
+import { ScamChecker } from "@/components/scam-checker"
+import { Button } from "@/components/ui/button"
 import type { HomeOverview } from "@/lib/server/dashboard-service"
-import type { FreelancerOption } from "@/lib/server/marketplace-repository"
+import type { SessionUser } from "@/lib/types"
 
-const features = [
-  {
-    icon: Brain,
-    title: "Explainable trust scoring",
-    description:
-      "Turn noisy delivery behavior into transparent trust signals that employers can actually use.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Scam and anomaly defense",
-    description:
-      "Combine phrase detection, operational playbooks, and burst-behavior monitoring before fraud compounds.",
-  },
-  {
-    icon: Lock,
-    title: "Escrow-first confidence",
-    description:
-      "Model protected payouts, release conditions, and dispute visibility as a core product surface, not an afterthought.",
-  },
-  {
-    icon: TrendingUp,
-    title: "Role-specific intelligence",
-    description:
-      "Freelancers, employers, and platform operators each get a focused command surface with shared data underneath.",
-  },
+const WAYS = [
+  { title: "Quick tasks", text: "Small jobs near you at a fixed price. Clean a tank, fix a tap, run an errand. The first to accept gets it." },
+  { title: "Services", text: "List what you do and your price, from house plans to programming. Customers order it as it is." },
+  { title: "Longer jobs", text: "Apply with your own price, in trades, field work, offices or online." },
+  { title: "Bug hunts", text: "Find problems in apps and sites. The reward is held first, and proof is what gets you paid." },
 ]
 
-const roleCards = [
-  {
-    href: "/auth",
-    title: "Freelancer Dashboard",
-    description: "See trust momentum, earnings readiness, and best-fit work in one place.",
-    icon: Users,
-  },
-  {
-    href: "/auth",
-    title: "Employer Dashboard",
-    description: "Shortlist safer talent faster with conversion funnels and applicant trust visibility.",
-    icon: Briefcase,
-  },
-  {
-    href: "/auth",
-    title: "Admin Dashboard",
-    description: "Monitor platform health, suspicious behavior, and trust adoption across the marketplace.",
-    icon: Activity,
-  },
+const STEPS = [
+  { title: "Agree", text: "You both see the same price and the same description of the work." },
+  { title: "Hold", text: "The money leaves the customer's wallet and is held before work starts." },
+  { title: "Pay", text: "The customer accepts the work and the worker is paid. If they disagree, an admin decides." },
 ]
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: { staggerChildren: 0.08 },
-  },
-}
+export function LandingPage({ overview, session }: { overview: HomeOverview; session: SessionUser | null }) {
+  const start = session?.dashboardPath ?? "/auth"
 
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: { opacity: 1, y: 0 },
-}
-
-export function LandingPage({
-  overview,
-  freelancerOptions,
-}: {
-  overview: HomeOverview
-  freelancerOptions: FreelancerOption[]
-}) {
   return (
-    <div className="animated-gradient relative min-h-screen overflow-hidden">
-      <ParticleBackground />
-      <LandingNav />
+    <>
+      <DashboardTopbar session={session} />
+      <main>
+        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
+          <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
+            Work near you, paid when it is done.
+          </h1>
+          <p className="mt-5 max-w-xl text-lg text-muted-foreground text-pretty">
+            Find someone close by for a job at home, or someone online for a job on a screen. The money is held
+            before work starts, so nobody works for free.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button size="lg" asChild><Link href={start}>{session ? "Go to your work" : "Get started"}</Link></Button>
+            <Button size="lg" variant="outline" asChild><Link href="/forum">Read the forum</Link></Button>
+          </div>
+        </section>
 
-      <section className="relative z-10 flex min-h-screen items-center px-6 pt-20">
-        <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+        <section className="border-y bg-card">
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+            <h2 className="text-2xl font-semibold tracking-tight">Four ways to earn</h2>
+            <dl className="mt-8 grid gap-x-10 gap-y-8 sm:grid-cols-2">
+              {WAYS.map((way) => (
+                <div key={way.title}>
+                  <dt className="font-semibold">{way.title}</dt>
+                  <dd className="mt-1 text-muted-foreground text-pretty">{way.text}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+          <h2 className="text-2xl font-semibold tracking-tight">Where the money is</h2>
+          <ol className="mt-8 grid gap-8 md:grid-cols-3">
+            {STEPS.map((step, index) => (
+              <li key={step.title} className="border-t-2 border-primary pt-4">
+                <h3 className="font-semibold">{index + 1}. {step.title}</h3>
+                <p className="mt-1 text-muted-foreground text-pretty">{step.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="border-y bg-card">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-2">
+            <div>
+              <h2 className="text-2xl font-semibold tracking-tight">Is this offer a scam?</h2>
+              <p className="mt-2 max-w-md text-muted-foreground text-pretty">
+                Check any job offer here, even one from WhatsApp or Facebook. You do not need an account.
+              </p>
+            </div>
+            <ScamChecker />
+          </div>
+        </section>
+
+        <section className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-2">
           <div>
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7 }}
-            >
-              <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-sm text-primary">
-                <Sparkles className="h-3.5 w-3.5" />
-                Trust infrastructure for Zambia-first freelance work
-              </div>
-            </motion.div>
-
-            <motion.h1
-              className="text-balance text-4xl font-extrabold leading-tight tracking-tight text-foreground sm:text-5xl md:text-7xl"
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.1 }}
-            >
-              Hire with confidence.
-              <span className="text-primary text-glow"> Pay with protection.</span>
-              <br />
-              Grow a trusted market.
-            </motion.h1>
-
-            <motion.p
-              className="mt-6 max-w-2xl text-pretty text-lg text-muted-foreground"
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.2 }}
-            >
-              SKACE Markets turns credibility, scam defense, and escrow confidence into one
-              cohesive product. Instead of a generic freelance board, you get a marketplace
-              operating system built around trust.
-            </motion.p>
-
-            <motion.div
-              className="mt-10 flex flex-wrap items-center gap-4"
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.3 }}
-            >
-              <Link
-                href="/auth"
-                className="group inline-flex items-center gap-2 rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-primary-foreground transition-all hover:opacity-90 glow-cyan"
-              >
-                Enter the marketplace
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </Link>
-              <a
-                href="#trust-studio"
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-secondary/50 px-7 py-3.5 text-sm font-semibold text-foreground transition-colors hover:bg-secondary"
-              >
-                Explore trust studio
-              </a>
-            </motion.div>
-          </div>
-
-          <motion.div
-            className="grid gap-4 sm:grid-cols-3 lg:grid-cols-1"
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.35 }}
-          >
-            {overview.stats.map((stat) => (
-              <GlassCard key={stat.label} className="p-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-primary/80">
-                  {stat.label}
-                </p>
-                <p className="mt-3 text-3xl font-bold text-foreground">{stat.value}</p>
-                <p className="mt-2 text-sm text-muted-foreground">{stat.detail}</p>
-              </GlassCard>
-            ))}
-          </motion.div>
-        </div>
-      </section>
-
-      <section id="trust-studio" className="relative z-10 px-6 py-24">
-        <div className="mx-auto max-w-7xl">
-          <motion.div
-            className="mb-10 max-w-3xl"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-          >
-            <span className="text-sm font-medium text-primary">Interactive Core</span>
-            <h2 className="mt-3 text-balance text-3xl font-bold text-foreground md:text-4xl">
-              The core product works in one surface
-            </h2>
-            <p className="mt-4 text-muted-foreground">
-              This is a working demo with made-up accounts and simulated money: checked inputs, modular
-              services, and a frontend that turns safety and trust into visible user value.
-            </p>
-          </motion.div>
-
-          <TrustStudio freelancerOptions={freelancerOptions} />
-        </div>
-      </section>
-
-      <section id="signals" className="relative z-10 px-6 py-24">
-        <div className="mx-auto max-w-7xl">
-          <motion.div
-            className="mb-16 text-center"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-          >
-            <span className="text-sm font-medium text-primary">Signal Design</span>
-            <h2 className="mt-3 text-balance text-3xl font-bold text-foreground md:text-4xl">
-              High-signal product design, not dashboard theater
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-muted-foreground">
-              Every module is built around high cohesion, lower coupling, and clear product
-              outcomes so the trust layer can scale without becoming brittle.
-            </p>
-          </motion.div>
-
-          <motion.div
-            className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4"
-            variants={containerVariants}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true }}
-          >
-            {features.map((feature) => (
-              <motion.div key={feature.title} variants={itemVariants}>
-                <GlassCard className="h-full">
-                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10">
-                    <feature.icon className="h-5 w-5 text-primary" />
-                  </div>
-                  <h3 className="mb-2 text-lg font-semibold text-foreground">{feature.title}</h3>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    {feature.description}
-                  </p>
-                </GlassCard>
-              </motion.div>
-            ))}
-          </motion.div>
-
-          <div className="mt-10 grid gap-6 lg:grid-cols-3">
-            {overview.operatingPrinciples.map((principle) => (
-              <GlassCard key={principle.title} className="h-full">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-primary/80">
-                  {principle.metric}
-                </p>
-                <h3 className="mt-3 text-xl font-semibold text-foreground">{principle.title}</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{principle.description}</p>
-              </GlassCard>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="relative z-10 px-6 py-24">
-        <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-2">
-          <GlassCard>
-            <div className="mb-6 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10">
-                <Users className="h-5 w-5 text-primary" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Featured talent</p>
-                <p className="text-sm text-muted-foreground">
-                  Specialists whose trust history is already visible to buyers.
-                </p>
-              </div>
-            </div>
-            <div className="space-y-4">
-              {overview.featuredFreelancers.map((freelancer) => (
-                <div key={freelancer.id} className="rounded-2xl bg-secondary/30 p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">{freelancer.name}</p>
-                      <p className="text-sm text-muted-foreground">{freelancer.headline}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {freelancer.location} · {freelancer.availability}
-                      </p>
-                    </div>
-                    <div className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-                      {freelancer.trustScore}/100
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {freelancer.skills.map((skill) => (
-                      <span
-                        key={skill}
-                        className="rounded-full bg-background/60 px-2.5 py-1 text-[11px] text-foreground"
-                      >
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </GlassCard>
-
-          <GlassCard>
-            <div className="mb-6 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10">
-                <Briefcase className="h-5 w-5 text-primary" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Featured work</p>
-                <p className="text-sm text-muted-foreground">
-                  Roles where trust, fit, and payout protection matter immediately.
-                </p>
-              </div>
-            </div>
-            <div className="space-y-4">
+            <h2 className="text-2xl font-semibold tracking-tight">Open jobs</h2>
+            {overview.featuredJobs.length === 0 && <p className="mt-4 text-muted-foreground">No open jobs yet. Post the first one.</p>}
+            <ul className="mt-4 divide-y">
               {overview.featuredJobs.map((job) => (
-                <div key={job.id} className="rounded-2xl bg-secondary/30 p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">{job.title}</p>
-                      <p className="text-sm text-muted-foreground">{job.company}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{job.location}</p>
-                    </div>
-                    <div className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-                      {job.budget}
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {job.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full bg-background/60 px-2.5 py-1 text-[11px] text-foreground"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                <li key={job.id} className="py-4">
+                  <p className="font-medium text-balance">{job.title}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{job.company}, {job.location}, {job.budget}</p>
+                </li>
               ))}
-            </div>
-          </GlassCard>
-        </div>
-      </section>
-
-      <section id="dashboards" className="relative z-10 px-6 py-24">
-        <div className="mx-auto max-w-7xl">
-          <motion.div
-            className="mb-16 text-center"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-          >
-            <span className="text-sm font-medium text-primary">Role-Specific Views</span>
-            <h2 className="mt-3 text-balance text-3xl font-bold text-foreground md:text-4xl">
-              One product, three clear operating modes
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-muted-foreground">
-              This is where modular design pays off. Shared services feed distinct interfaces instead
-              of each dashboard becoming a disconnected one-off.
-            </p>
-          </motion.div>
-
-          <div className="grid gap-6 lg:grid-cols-3">
-            {roleCards.map((role) => (
-              <GlassCard key={role.title} className="h-full">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10">
-                  <role.icon className="h-5 w-5 text-primary" />
-                </div>
-                <h3 className="text-xl font-semibold text-foreground">{role.title}</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{role.description}</p>
-                <Link
-                  href={role.href}
-                  className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-primary"
-                >
-                  Open dashboard
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </GlassCard>
-            ))}
+            </ul>
           </div>
-        </div>
-      </section>
-
-      <footer className="relative z-10 border-t border-border/40 px-6 py-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-center md:flex-row md:text-left">
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/20">
-              <Activity className="h-3.5 w-3.5 text-primary" />
-            </div>
-            <span className="text-sm font-semibold text-foreground">SKACE Markets</span>
-            <span className="text-sm text-muted-foreground">
-              A trust layer for freelance and trade work
-            </span>
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight">Workers</h2>
+            {overview.featuredFreelancers.length === 0 && <p className="mt-4 text-muted-foreground">No workers yet. Join and be the first.</p>}
+            <ul className="mt-4 divide-y">
+              {overview.featuredFreelancers.map((worker) => (
+                <li key={worker.id} className="flex items-start justify-between gap-4 py-4">
+                  <div>
+                    <p className="font-medium">{worker.name}</p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{worker.headline}, {worker.location}</p>
+                  </div>
+                  <TrustPill score={worker.trustScore} jobsDone={worker.jobsDone} />
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="text-sm text-muted-foreground">
-            Zambia-first hiring intelligence, scam defense, and escrow confidence
-          </div>
-        </div>
+        </section>
+      </main>
+      <footer className="border-t">
+        <p className="mx-auto max-w-6xl px-4 py-8 text-sm text-muted-foreground sm:px-6">
+          SKACE Markets is a working preview. Money in it is simulated, and no real payments are made.
+        </p>
       </footer>
-    </div>
+    </>
   )
 }

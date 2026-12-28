@@ -1,14 +1,13 @@
-import { RecommendationQuerySchema } from "@/lib/contracts/api"
 import { isSeriousRisk, scanJob } from "@/lib/ai/scamDetector"
 import { rankJobsForUser } from "@/lib/ai/recommendationEngine"
 import { getFreelancerById, listOpenJobs } from "@/lib/server/marketplace-repository"
 import type { JobMatch } from "@/lib/types"
-import { invariant, ok, parseQuery, withErrorBoundary } from "@/lib/server/api"
+import { invariant, ok, requireApiSession, withErrorBoundary } from "@/lib/server/api"
 
-export async function GET(request: Request) {
+export async function GET() {
   return withErrorBoundary(async () => {
-    const { userId } = parseQuery(request, RecommendationQuerySchema)
-    const freelancer = getFreelancerById(userId)
+    const session = await requireApiSession("freelancer")
+    const freelancer = getFreelancerById(session.id)
 
     invariant(freelancer, 404, "USER_NOT_FOUND", "Freelancer profile was not found.")
 
@@ -19,7 +18,7 @@ export async function GET(request: Request) {
       freelancer.trustScore,
     )
 
-    // Public route: never send whole jobs, which list who applied.
+    // Never send whole jobs, which list who applied.
     return ok(
       recommendations.map(
         ({ id, title, company, budgetMin, budgetMax, matchScore, reasons }): JobMatch => ({
