@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Debug builds may use plain HTTP, to reach a server on this computer. Released builds may not. -->
+    <application android:usesCleartextTraffic="true"/>
+</manifest>

@@ -46,6 +46,9 @@ The `Dockerfile` builds everything, and the app listens on port 3000.
 - For a demo, set `SKACE_DEMO=1` when the container runs.
 - Run one copy only. The database is a file. To back it up, stop the app and copy all of `/data`.
 
+The phone app is in [`mobile`](mobile/README.md). What is finished and what is not is in
+[`docs/OBJECTIVES.md`](docs/OBJECTIVES.md).
+
 ## Checks
 
 ```
