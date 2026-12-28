@@ -5,6 +5,7 @@ import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "rec
 
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { HireCard } from "@/components/dashboard/hire-card"
+import { EmployerQuickTasks } from "@/components/dashboard/quick-tasks"
 import {
   chartAxis,
   chartTooltip,
@@ -15,6 +16,7 @@ import {
   Pill,
   ReviewList,
   RiskNotice,
+  RiskyPostNotice,
   Select,
   SubmitButton,
   trustTone,
@@ -197,15 +199,7 @@ function PostJobForm({ onPosted }: { onPosted: () => void }) {
   return (
     <Panel className="mx-auto max-w-2xl">
       <PanelTitle hint="Say what the work is, where it is, and what done looks like.">Post a job</PanelTitle>
-      {flagged && (
-        <div role="alert" className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
-          <p className="font-medium">Your job is posted, but its wording looks risky.</p>
-          <p className="mt-1 text-muted-foreground">
-            Workers see a warning on it, and the admin has been told. Never ask for fees or deposits, and
-            keep chat and payment on SKACE.
-          </p>
-        </div>
-      )}
+      {flagged && <RiskyPostNotice what="job" />}
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
         <Field label="Job title" className="sm:col-span-2">
           {(id) => <Input id={id} required minLength={8} maxLength={120} placeholder="Electrician for a night shift" {...bind("title")} />}
@@ -380,6 +374,12 @@ export function EmployerDashboardView({
                 ))}
               </div>
             ),
+        },
+        {
+          id: "quick",
+          label: "Quick tasks",
+          count: data.quickTasks.length,
+          content: () => <EmployerQuickTasks tasks={data.quickTasks} />,
         },
         { id: "post", label: "Post a job", content: (open) => <PostJobForm onPosted={() => open("jobs")} /> },
         {

@@ -1,3 +1,4 @@
+import { localWorkerSeeds } from "@/lib/data/demo-local-work"
 import { kwacha } from "@/lib/money"
 import type { AdminProfile, DemoAccount, EmployerProfile, FreelancerProfile } from "@/lib/types"
 
@@ -444,6 +445,7 @@ export const freelancerSeeds: FreelancerSeed[] = [
     averageReview: 4.5,
     averageResponseHours: 1.8,
   },
+  ...localWorkerSeeds,
 ]
 
 export const employerProfiles: EmployerSeed[] = [

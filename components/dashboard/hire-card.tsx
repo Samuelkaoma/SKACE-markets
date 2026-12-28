@@ -298,6 +298,12 @@ export function HireCard({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
           <dt className="text-muted-foreground">Agreed work</dt>
           <dd className="mt-0.5 text-pretty">{hire.scopeSummary}</dd>
         </div>
+        {hire.directions && (
+          <div>
+            <dt className="text-muted-foreground">Directions</dt>
+            <dd className="mt-0.5 text-pretty break-words">{hire.directions}</dd>
+          </div>
+        )}
         {hire.completionSummary && (
           <div>
             <dt className="text-muted-foreground">Work sent</dt>

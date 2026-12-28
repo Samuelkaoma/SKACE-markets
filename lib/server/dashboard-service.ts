@@ -23,6 +23,14 @@ import {
   type HireRecord,
 } from "@/lib/server/marketplace-repository"
 import { formatMoney, sumMoney, toKwacha, type Ngwee } from "@/lib/money"
+import type { WorkSettings } from "@/lib/matching/nearest"
+import { getWorkSettings, listQuickTasks } from "@/lib/server/quick-task-repository"
+import {
+  listPostedQuickTasks,
+  listTasksNear,
+  type NearbyTask,
+  type PostedQuickTask,
+} from "@/lib/server/quick-task-service"
 import type { AchievementItem, RiskLevel, ScamResult } from "@/lib/types"
 
 export interface DashboardMetric {
@@ -40,7 +48,7 @@ export interface ReceivedReview {
   authorName: string
 }
 
-export type HireView = HireRecord & { reviewed: boolean }
+export type HireView = HireRecord & { reviewed: boolean; directions: string | null }
 
 export interface AdminDashboardSnapshot {
   stats: DashboardMetric[]
@@ -82,6 +90,7 @@ export interface EmployerDashboardSnapshot {
   }[]
   jobs: ReturnType<typeof getJobsForEmployer>
   applications: (ApplicationRecord & { scamCheck: ScamResult })[]
+  quickTasks: PostedQuickTask[]
   hires: HireView[]
   reviews: ReceivedReview[]
 }
@@ -118,6 +127,8 @@ export interface FreelancerDashboardSnapshot {
   recentActivity: { id: string; action: string; detail: string; time: string }[]
   achievements: { title: string; desc: string; icon: AchievementItem["icon"] }[]
   applications: ReturnType<typeof listApplicationsForFreelancer>
+  workSettings: WorkSettings | null
+  nearbyTasks: NearbyTask[]
   hires: HireView[]
   reviews: ReceivedReview[]
 }
@@ -146,7 +157,17 @@ export interface HomeOverview {
 
 function withReviewState(hires: HireRecord[], userId: string): HireView[] {
   const reviewed = listReviewedHireIds(userId)
-  return hires.map((hire) => ({ ...hire, reviewed: reviewed.has(hire.id) }))
+  const quickTasks = listQuickTasks()
+
+  return hires.map((hire) => ({
+    ...hire,
+    reviewed: reviewed.has(hire.id),
+    // Both sides need these during the work. They are gone once it is over.
+    directions:
+      hire.status === "active" || hire.status === "submitted"
+        ? (quickTasks.get(hire.jobId)?.directions ?? null)
+        : null,
+  }))
 }
 
 function receivedReviews(hires: HireRecord[], userId: string): ReceivedReview[] {
@@ -344,6 +365,7 @@ export function getEmployerDashboardSnapshot(
     })),
     jobs,
     applications,
+    quickTasks: listPostedQuickTasks(employerId),
     hires,
     reviews: receivedReviews(hires, employerId),
   }
@@ -445,6 +467,8 @@ export function getFreelancerDashboardSnapshot(
       icon: achievement.icon,
     })),
     applications,
+    workSettings: getWorkSettings(freelancerId),
+    nearbyTasks: listTasksNear(freelancerId),
     hires,
     reviews: receivedReviews(hires, freelancerId),
   }

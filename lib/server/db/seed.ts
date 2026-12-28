@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite"
 
 import { calculateTrustScore } from "@/lib/ai/trustScore"
+import { workSettingsSeeds } from "@/lib/data/demo-local-work"
 import { adminSeeds, employerProfiles, freelancerSeeds } from "@/lib/data/demo-users"
 import {
   activityLogSeeds,
@@ -448,8 +449,28 @@ function seedActivityLogs(database: DatabaseSync) {
   }
 }
 
+/** Also fills in the demo workers of a database made before work settings existed. */
+export function seedWorkSettings(database: DatabaseSync) {
+  const insert = database.prepare(`
+    INSERT OR IGNORE INTO work_settings (user_id, area_id, travel_km, available, services_json, updated_at)
+    SELECT id, ?, ?, ?, ?, ? FROM users WHERE id = ?
+  `)
+
+  for (const [userId, settings] of Object.entries(workSettingsSeeds)) {
+    insert.run(
+      settings.areaId,
+      settings.travelKm,
+      settings.available ? 1 : 0,
+      toJson(settings.services),
+      SEED_TIMESTAMP,
+      userId,
+    )
+  }
+}
+
 export function seedDatabase(database: DatabaseSync) {
   seedUsers(database)
+  seedWorkSettings(database)
   seedJobs(database)
   seedApplications(database)
   seedHires(database)

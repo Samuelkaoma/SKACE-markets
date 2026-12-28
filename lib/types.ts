@@ -96,6 +96,8 @@ export interface Job {
   id: string
   employerId: string
   title: string
+  /** Quick tasks have their own list and are never applied to. */
+  isQuickTask: boolean
   company: string
   category: JobCategory
   tags: string[]

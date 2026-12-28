@@ -5,6 +5,7 @@ import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YA
 
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { HireCard } from "@/components/dashboard/hire-card"
+import { WorkerQuickTasks } from "@/components/dashboard/quick-tasks"
 import {
   chartAxis,
   chartTooltip,
@@ -143,7 +144,14 @@ function JobCard({ job }: { job: Job }) {
 }
 
 function attention(data: FreelancerDashboardSnapshot): AttentionItem[] {
-  return data.hires.flatMap((hire): AttentionItem[] => {
+  const offers = data.nearbyTasks
+    .filter((task) => task.offeredToYou)
+    .map((task) => ({
+      id: task.id,
+      tab: "quick",
+      text: `${task.company} offered you ${formatMoney(task.price)} for ${task.title}`,
+    }))
+  const hires = data.hires.flatMap((hire): AttentionItem[] => {
     if (hire.status === "active" && hire.escrow?.status === "LOCKED") {
       return [{ id: hire.id, tab: "hires", text: `${formatMoney(hire.amount)} is held for ${hire.jobTitle}. Send your work when it is done` }]
     }
@@ -152,6 +160,8 @@ function attention(data: FreelancerDashboardSnapshot): AttentionItem[] {
     }
     return []
   })
+
+  return [...offers, ...hires]
 }
 
 export function FreelancerDashboardView({
@@ -175,6 +185,18 @@ export function FreelancerDashboardView({
       nothingWaiting="Nothing is waiting for you. Here is work that fits your skills."
       stats={data.stats}
       tabs={[
+        {
+          id: "quick",
+          label: "Quick tasks",
+          count: data.nearbyTasks.length,
+          content: (open) => (
+            <WorkerQuickTasks
+              tasks={data.nearbyTasks}
+              settings={data.workSettings}
+              onAccepted={() => open("hires")}
+            />
+          ),
+        },
         {
           id: "find",
           label: "Find work",
