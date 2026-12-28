@@ -25,7 +25,7 @@ function useSignIn() {
   return { enter, pending }
 }
 
-function SignInForm() {
+function SignInForm({ onForgot }: { onForgot: () => void }) {
   const { enter, pending } = useSignIn()
   const { fields, bind } = useFields({ email: "", password: "" })
 
@@ -44,6 +44,41 @@ function SignInForm() {
         {(id) => <Input id={id} type="password" required maxLength={128} autoComplete="current-password" {...bind("password")} />}
       </Field>
       <SubmitButton pending={pending}>Sign in</SubmitButton>
+      <Button type="button" variant="link" className="justify-self-start px-0" onClick={onForgot}>
+        Forgot your password?
+      </Button>
+    </form>
+  )
+}
+
+function RecoverForm({ onBack }: { onBack: () => void }) {
+  const { enter, pending } = useSignIn()
+  const { fields, bind } = useFields({ email: "", code: "", password: "" })
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        void enter("/api/auth/recover", fields, "Your new password is set. Make a new recovery code now.")
+      }}
+      className="grid gap-4"
+    >
+      <p className="text-sm text-muted-foreground">
+        Use the recovery code you saved from your account page. Without it, nobody can open the account again.
+      </p>
+      <Field label="Email">
+        {(id) => <Input id={id} type="email" required maxLength={254} autoComplete="username" {...bind("email")} />}
+      </Field>
+      <Field label="Recovery code">
+        {(id) => <Input id={id} required maxLength={64} autoComplete="off" autoCapitalize="characters" spellCheck={false} {...bind("code")} />}
+      </Field>
+      <Field label="New password" hint="At least 10 characters. A few random words work well.">
+        {(id) => <Input id={id} type="password" required minLength={10} maxLength={128} autoComplete="new-password" {...bind("password")} />}
+      </Field>
+      <SubmitButton pending={pending}>Set new password</SubmitButton>
+      <Button type="button" variant="link" className="justify-self-start px-0" onClick={onBack}>
+        Back to sign in
+      </Button>
     </form>
   )
 }
@@ -146,6 +181,7 @@ function DemoAccounts({ accounts }: { accounts: DemoAccount[] }) {
 
 export function AuthPanel({ accounts }: { accounts: DemoAccount[] }) {
   const demo = accounts.length > 0
+  const [forgot, setForgot] = useState(false)
 
   return (
     <div className={cn("grid grid-cols-1 items-start gap-6", demo ? "lg:grid-cols-2" : "mx-auto w-full max-w-lg")}>
@@ -156,7 +192,9 @@ export function AuthPanel({ accounts }: { accounts: DemoAccount[] }) {
             <TabsTrigger value="sign-in">Sign in</TabsTrigger>
           </TabsList>
           <TabsContent value="sign-up"><SignUpForm practice={demo} /></TabsContent>
-          <TabsContent value="sign-in"><SignInForm /></TabsContent>
+          <TabsContent value="sign-in">
+            {forgot ? <RecoverForm onBack={() => setForgot(false)} /> : <SignInForm onForgot={() => setForgot(true)} />}
+          </TabsContent>
         </Tabs>
       </Panel>
       {demo && <DemoAccounts accounts={accounts} />}

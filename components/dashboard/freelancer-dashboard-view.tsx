@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react"
 import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
-import { AccountPanel } from "@/components/dashboard/account-panel"
+import { AccountPanel, recoveryReminder } from "@/components/dashboard/account-panel"
 import { FinderHunts } from "@/components/dashboard/bug-hunts"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { HireCard } from "@/components/dashboard/hire-card"
@@ -174,7 +174,7 @@ function attention(data: FreelancerDashboardSnapshot): AttentionItem[] {
     ? []
     : [{ id: "setup", tab: "quick", text: "Say where you work and what you do, so tasks near you can find you" }]
 
-  return [...offers, ...hires, ...setup]
+  return [...offers, ...hires, ...setup, ...recoveryReminder(data.account)]
 }
 
 export function FreelancerDashboardView({

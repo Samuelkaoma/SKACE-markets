@@ -260,6 +260,12 @@ export function initializeSchema(database: DatabaseSync) {
       password_hash TEXT NOT NULL
     );
 
+    -- One use each. Only a hash is kept, so nobody can read a code back out.
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS rate_events (
       key TEXT NOT NULL,
       expires_at INTEGER NOT NULL

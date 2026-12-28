@@ -94,6 +94,14 @@ export const SignUpSchema = z
     path: ["password"],
   })
 
+export const RecoveryCodeSchema = z.object({ password: z.string().min(1).max(128) })
+
+export const PasswordRecoverySchema = z.object({
+  email,
+  code: z.string().trim().min(1).max(64),
+  password: newPassword,
+})
+
 export const PasswordChangeSchema = z.object({
   current: z.string().min(1).max(128),
   next: newPassword,

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react"
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
-import { AccountPanel } from "@/components/dashboard/account-panel"
+import { AccountPanel, recoveryReminder } from "@/components/dashboard/account-panel"
 import { OwnerHunts } from "@/components/dashboard/bug-hunts"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { HireCard } from "@/components/dashboard/hire-card"
@@ -321,8 +321,8 @@ function attention(data: EmployerDashboardSnapshot): AttentionItem[] {
   const waiting = waitingApplicants(data).length
 
   return waiting
-    ? [...hires, ...reports, ...leftovers, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }]
-    : [...hires, ...reports, ...leftovers]
+    ? [...hires, ...reports, ...leftovers, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }, ...recoveryReminder(data.account)]
+    : [...hires, ...reports, ...leftovers, ...recoveryReminder(data.account)]
 }
 
 export function EmployerDashboardView({

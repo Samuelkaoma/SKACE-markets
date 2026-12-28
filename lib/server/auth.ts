@@ -6,10 +6,11 @@ import { NextResponse } from "next/server"
 
 import type { SessionUser, UserRole } from "@/lib/types"
 import { DomainError } from "@/lib/domain/errors"
-import { getDatabase, nowIso } from "@/lib/server/database"
+import { getDatabase, inTransaction, nowIso } from "@/lib/server/database"
 import { isDemoMode } from "@/lib/server/demo-mode"
 import { hashPassword, passwordMatches } from "@/lib/server/passwords"
 import { clearRate, limitRate } from "@/lib/server/rate-limit"
+import { hashRecoveryCode, newRecoveryCode } from "@/lib/server/recovery-code"
 
 const SESSION_COOKIE = "skace_session"
 const SESSION_DURATION_DAYS = 7
@@ -175,11 +176,19 @@ export async function signIn(input: { email: string; password: string; address: 
   if (!account || !correct) {
     throw new DomainError("unauthorized", "That email and password do not match.")
   }
+  ensureSamePassword(account)
 
   ensureNotSuspended(account.id)
   clearRate(own)
   clearRate(all)
   return startSession(account)
+}
+
+/** Checking a password takes a moment. A reset in that time must win over the old password. */
+function ensureSamePassword(checked: AccountRow) {
+  if (accountBy("id", checked.id)?.password_hash !== checked.password_hash) {
+    throw new DomainError("conflict", "Your password just changed. Try again.")
+  }
 }
 
 export function startSessionFor(userId: string) {
@@ -196,10 +205,69 @@ export async function changePassword(input: { userId: string; current: string; n
   }
 
   const hash = await hashPassword(input.next)
+  return inTransaction(() => {
+    ensureSamePassword(account!)
+    replacePassword(input.userId, hash)
+    return startSession(account!)
+  })
+}
+
+/** Ends every session and the old recovery code, in case someone else had them. */
+function replacePassword(userId: string, hash: string) {
   const database = getDatabase()
-  database.prepare("UPDATE credentials SET password_hash = ? WHERE user_id = ?").run(hash, input.userId)
-  database.prepare("DELETE FROM sessions WHERE user_id = ?").run(input.userId)
-  return startSession(account!)
+  database.prepare("UPDATE credentials SET password_hash = ? WHERE user_id = ?").run(hash, userId)
+  database.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId)
+  database.prepare("DELETE FROM recovery_codes WHERE user_id = ?").run(userId)
+}
+
+/** Asks for the password, so a phone left unlocked is not enough to take the account. */
+export async function createRecoveryCode(input: { userId: string; password: string }) {
+  limitRate(`password:${input.userId}`, 10, 15)
+
+  const stored = accountBy("id", input.userId)?.password_hash ?? null
+  if (!(await passwordMatches(input.password, stored))) {
+    throw new DomainError("rejected", "Your password is not right.")
+  }
+
+  const code = newRecoveryCode()
+  // The password may have changed while it was being checked.
+  const { changes } = getDatabase()
+    .prepare(
+      `INSERT INTO recovery_codes (user_id, code_hash)
+       SELECT user_id, ? FROM credentials WHERE user_id = ? AND password_hash = ?
+       ON CONFLICT (user_id) DO UPDATE SET code_hash = excluded.code_hash`,
+    )
+    .run(hashRecoveryCode(code), input.userId, stored)
+  if (!changes) throw new DomainError("conflict", "Your password just changed. Try again.")
+  return code
+}
+
+/**
+ * Sets a new password with a recovery code. It is limited by address only: a limit on the
+ * account would let a stranger lock its owner out of the one way back in. Codes are too long to guess, so the limit only
+ * keeps the server from being kept busy.
+ */
+export async function recoverAccount(input: { email: string; code: string; password: string; address: string }) {
+  limitRate(`recover-from:${input.address}`, 60, 15)
+
+  const hash = await hashPassword(input.password)
+  const session = inTransaction(() => {
+    const account = accountBy("email", input.email)
+    const used = account && getDatabase()
+      .prepare("SELECT 1 FROM recovery_codes WHERE user_id = ? AND code_hash = ?")
+      .get(account.id, hashRecoveryCode(input.code))
+    if (!account || !used) {
+      throw new DomainError("unauthorized", "That email and recovery code do not match.")
+    }
+
+    ensureNotSuspended(account.id)
+    replacePassword(account.id, hash)
+    return startSession(account)
+  })
+
+  clearRate(`login:${input.email}`)
+  clearRate(`login:${input.email}:${input.address}`)
+  return session
 }
 
 export async function destroyCurrentSession() {

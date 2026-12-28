@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Area, AreaChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
-import { AccountPanel } from "@/components/dashboard/account-panel"
+import { AccountPanel, recoveryReminder } from "@/components/dashboard/account-panel"
 import { FindingCard } from "@/components/dashboard/bug-hunts"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import {
@@ -164,6 +164,7 @@ export function AdminDashboardView({
       tab: "appeals",
       text: `Decide if ${finding.finderName} is paid for ${finding.title}`,
     })),
+    ...recoveryReminder(account),
   ]
 
   return (

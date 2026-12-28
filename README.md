@@ -32,7 +32,8 @@ and the reset button. Never turn it on where real people have accounts, and star
 sample jobs stay in it.
 
 **What a live site still needs.** There is no way to add real money yet, so with demo mode off nobody
-can pay for work. There is no password reset by email or SMS, and no ID check. A proxy in front must
+can pay for work. A forgotten password can only be reset with the recovery code
+people make on their account page. There is no reset by email or SMS, and no ID check. A proxy in front must
 pass the `Host` header on, or every change is refused as coming from another site.
 
 ## Checks
@@ -81,6 +82,6 @@ npm run build
 - **Location is an area, never an address.** Distances run between area centres in a straight
   line, so they are rough. Only the worker who accepts a quick task sees its directions.
 - **A quick task is paid for before it starts.** Accepting it and holding the money is one step.
-- **Passwords and session tokens are never stored.** Only their hashes are.
+- **Passwords, recovery codes and session tokens are never stored.** Only their hashes are.
 - **Refusals are `DomainError`s.** Users see the message. Any other error is a bug and returns
   a plain 500.

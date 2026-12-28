@@ -69,12 +69,14 @@ export interface AccountProfile {
   skills: string[]
   company: string
   hasPassword: boolean
+  hasRecoveryCode: boolean
 }
 
 export function getAccountProfile(userId: string): AccountProfile {
   const row = getDatabase()
     .prepare(
-      `SELECT name, headline, bio, skills_json, company, password_hash IS NOT NULL AS has_password
+      `SELECT name, headline, bio, skills_json, company, password_hash IS NOT NULL AS has_password,
+         users.id IN (SELECT user_id FROM recovery_codes) AS has_recovery_code
        FROM users LEFT JOIN credentials ON credentials.user_id = users.id WHERE users.id = ?`,
     )
     .get(userId) as Record<string, string | null> | undefined
@@ -87,12 +89,13 @@ export function getAccountProfile(userId: string): AccountProfile {
     skills: JSON.parse(row.skills_json ?? "[]") as string[],
     company: row.company ?? "",
     hasPassword: Boolean(row.has_password),
+    hasRecoveryCode: Boolean(row.has_recovery_code),
   }
 }
 
 export function updateProfile(
   user: { id: string; role: string },
-  profile: Omit<AccountProfile, "hasPassword">,
+  profile: Omit<AccountProfile, "hasPassword" | "hasRecoveryCode">,
 ) {
   const database = getDatabase()
 

@@ -90,7 +90,7 @@ test("an older database gets the review count without losing ratings", () => {
   database.exec(`
     DROP TABLE findings; DROP TABLE bug_hunts; DROP TABLE thanks; DROP TABLE posts; DROP TABLE topics;
     DROP TABLE service_orders; DROP TABLE offers; DROP TABLE admin_actions; DROP TABLE flag_targets;
-    DROP TABLE suspensions; DROP TABLE rate_events; DROP TABLE credentials;
+    DROP TABLE suspensions; DROP TABLE rate_events; DROP TABLE credentials; DROP TABLE recovery_codes;
     DROP TRIGGER reviews_only_once; DROP TRIGGER reviews_no_update; DROP TRIGGER reviews_no_delete;
     ALTER TABLE users DROP COLUMN review_count;
   `)

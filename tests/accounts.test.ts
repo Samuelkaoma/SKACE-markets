@@ -2,16 +2,19 @@ import assert from "node:assert/strict"
 import { beforeEach, test } from "node:test"
 
 import { POST as passwordRoute } from "@/app/api/account/password/route"
+import { POST as recoveryCodeRoute } from "@/app/api/account/recovery-code/route"
 import { POST as profileRoute } from "@/app/api/account/profile/route"
 import { POST as demoRoute } from "@/app/api/auth/demo/route"
 import { POST as moderateRoute } from "@/app/api/admin/moderate/route"
 import { POST as loginRoute } from "@/app/api/auth/login/route"
+import { POST as recoverRoute } from "@/app/api/auth/recover/route"
 import { POST as resetRoute } from "@/app/api/auth/reset/route"
 import { POST as signUpRoute } from "@/app/api/auth/signup/route"
 import { POST as scamRoute } from "@/app/api/scam-check/route"
 import { clearAndReseedDatabase, getDatabase } from "@/lib/server/database"
 import { createFirstAdmin } from "@/lib/server/db/first-admin"
 import { clientAddress } from "@/lib/server/api"
+import { changePassword, createRecoveryCode, signIn } from "@/lib/server/auth"
 import { limitRate } from "@/lib/server/rate-limit"
 import { suspendAccount } from "@/lib/server/moderation-service"
 import { proxy } from "@/proxy"
@@ -169,6 +172,93 @@ test("a new server makes one admin, and only with a long password", (t) => {
   createFirstAdmin(getDatabase())
   createFirstAdmin(getDatabase())
   assert.equal(admins(), 1)
+})
+
+const makeCode = async () => {
+  const response = await send(recoveryCodeRoute, { password: account.password })
+  assert.equal(response.status, 201)
+  return ((await response.json()) as { data: { code: string } }).data.code
+}
+const recover = (code: string, headers?: Record<string, string>) =>
+  send(recoverRoute, { email: account.email, code, password: "a brand new password" }, headers)
+
+test("a recovery code sets a new password once, and ends every old session", async () => {
+  const token = tokenFrom(await send(signUpRoute, account))
+  useSession(token)
+  assert.equal((await send(recoveryCodeRoute, { password: "a wrong password" })).status, 422)
+  const old = await makeCode()
+  const code = await makeCode()
+  assert.ok(!JSON.stringify(getDatabase().prepare("SELECT * FROM recovery_codes").all()).includes(code))
+
+  assert.equal((await recover(old)).status, 401)
+  assert.equal((await send(recoverRoute, { email: "nobody@example.test", code, password: "a brand new password" })).status, 401)
+  // Typed by hand: small letters, spaces, and O for zero.
+  assert.equal((await recover(code.toLowerCase().replaceAll("-", " ").replaceAll("0", "o"))).status, 200)
+  assert.equal((await recover(code)).status, 401)
+
+  assert.equal((await send(profileRoute, { name: "Old Session" })).status, 401)
+  assert.equal((await login()).status, 401)
+  assert.equal((await login("a brand new password")).status, 200)
+})
+
+test("a recovery code gets the owner in while strangers have used up the sign-in tries", async () => {
+  useSession(tokenFrom(await send(signUpRoute, account)))
+  const code = await makeCode()
+  for (let i = 0; i < 50; i++) limitRate("login:worker@example.test", 50, 15)
+  assert.equal((await login()).status, 429)
+  assert.equal((await recover(code)).status, 200)
+  assert.equal((await login("a brand new password")).status, 200)
+})
+
+test("guessing recovery codes is stopped, and a wrong guess does not use up the code", async () => {
+  useSession(tokenFrom(await send(signUpRoute, account)))
+  const code = await makeCode()
+  assert.equal((await recover("00000-00000-00000-00000-00000")).status, 401)
+  for (let i = 0; i < 59; i++) limitRate("recover-from:unknown", 60, 15)
+  assert.equal((await recover(code)).status, 429)
+  assert.equal((await recover(code, { "x-forwarded-for": "10.0.1.1" })).status, 200)
+})
+
+test("a password reset wins over anything still using the old password", async () => {
+  await send(signUpRoute, account)
+  const email = "worker@example.test"
+  const { id } = getDatabase().prepare("SELECT id FROM users WHERE email = ?").get(email) as { id: string }
+  const old = account.password
+  const started = [
+    signIn({ email, password: old, address: "10.0.0.1" }),
+    changePassword({ userId: id, current: old, next: "the thief's password" }),
+    createRecoveryCode({ userId: id, password: old }),
+  ]
+  // Each has read the old password by now and is still checking it. The reset lands first.
+  getDatabase().prepare("UPDATE credentials SET password_hash = 'reset.reset' WHERE user_id = ?").run(id)
+  getDatabase().prepare("DELETE FROM sessions").run()
+
+  for (const result of await Promise.allSettled(started)) {
+    assert.equal(result.status, "rejected")
+    assert.equal(result.reason.kind, "conflict")
+  }
+  const count = (table: string) => getDatabase().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n
+  assert.equal(count("sessions"), 0)
+  assert.equal(count("recovery_codes"), 0)
+  assert.equal(getDatabase().prepare("SELECT password_hash FROM credentials WHERE user_id = ?").get(id)!.password_hash, "reset.reset")
+})
+
+test("a demo account cannot get a recovery code", async () => {
+  signInAs(EMPLOYER)
+  assert.equal((await send(recoveryCodeRoute, { password: "anything" })).status, 422)
+})
+
+test("a recovery code does not open a suspended account, or survive a password change", async () => {
+  useSession(tokenFrom(await send(signUpRoute, account)))
+  const first = await makeCode()
+  const changed = await send(passwordRoute, { current: account.password, next: account.password })
+  assert.equal((await recover(first)).status, 401)
+
+  useSession(tokenFrom(changed))
+  const second = await makeCode()
+  const { id } = getDatabase().prepare("SELECT id FROM users WHERE email = 'worker@example.test'").get() as { id: string }
+  suspendAccount({ id, reason: "Test reason", adminId: ADMIN })
+  assert.equal((await recover(second)).status, 403)
 })
 
 test("the address limit follows the number of proxies", (t) => {
