@@ -160,7 +160,7 @@ function ReviewForm({ hireId, subject }: { hireId: string; subject: string }) {
                 aria-hidden
                 className={cn(
                   "size-7 transition-[scale,color] duration-150 ease-out hover:scale-110 active:scale-95 motion-reduce:transition-none",
-                  value <= rating ? "fill-amber-300 text-amber-300" : "text-muted-foreground/50",
+                  value <= rating ? "fill-star text-star" : "text-muted-foreground/50",
                 )}
               />
             </label>
@@ -273,7 +273,7 @@ function NextStep({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
 
   if (hire.escrow?.status === "DISPUTED") {
     return (
-      <div className="rounded-lg bg-amber-500/10 p-3 text-sm">
+      <div className="rounded-lg bg-warn/10 p-3 text-sm">
         <p className="font-medium">An admin is reviewing this. The money stays held until then.</p>
         <p className="mt-1 text-muted-foreground">{hire.escrow.disputeReason}</p>
       </div>
@@ -285,7 +285,7 @@ function NextStep({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
   return (
     <div className="grid gap-4">
       {viewer === "freelancer" && !hire.escrow && (
-        <p className="rounded-lg bg-amber-500/10 p-3 text-sm">
+        <p className="rounded-lg bg-warn/10 p-3 text-sm">
           The employer has not put the money in escrow yet. Wait for that before you start.
         </p>
       )}

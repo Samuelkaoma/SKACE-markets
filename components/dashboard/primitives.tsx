@@ -51,7 +51,7 @@ export function StatRow({ stats }: { stats: DashboardMetric[] }) {
           <dd
             className={cn(
               "mt-1 text-xs",
-              stat.changeType === "negative" ? "text-amber-300" : "text-muted-foreground",
+              stat.changeType === "negative" ? "text-warn" : "text-muted-foreground",
             )}
           >
             {stat.change}
@@ -64,9 +64,9 @@ export function StatRow({ stats }: { stats: DashboardMetric[] }) {
 
 const TONES = {
   neutral: "bg-secondary text-secondary-foreground",
-  good: "bg-emerald-500/10 text-emerald-300",
-  warn: "bg-amber-500/10 text-amber-300",
-  bad: "bg-red-500/10 text-red-300",
+  good: "bg-good/10 text-good",
+  warn: "bg-warn/10 text-warn",
+  bad: "bg-bad/10 text-bad",
 }
 
 export function Pill({ tone = "neutral", children }: { tone?: keyof typeof TONES; children: ReactNode }) {
@@ -120,7 +120,7 @@ export function AttentionList({
             className="group flex w-full items-center justify-between gap-4 px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-primary/10 focus-visible:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             {item.text}
-            <ArrowRight className="size-4 shrink-0 text-primary transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none" />
+            <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
           </button>
         </li>
       ))}
@@ -140,10 +140,10 @@ export function RiskNotice({ check }: { check: ScamResult }) {
       role="note"
       className={cn(
         "flex gap-3 rounded-lg border p-3 text-sm",
-        serious ? "border-red-500/30 bg-red-500/10" : "border-amber-500/30 bg-amber-500/10",
+        serious ? "border-bad/30 bg-bad/10" : "border-warn/30 bg-warn/10",
       )}
     >
-      <Icon className={cn("mt-0.5 size-4 shrink-0", serious ? "text-red-300" : "text-amber-300")} />
+      <Icon className={cn("mt-0.5 size-4 shrink-0", serious ? "text-bad" : "text-warn")} />
       <div>
         <p className="font-medium">{serious ? "This looks like a scam" : "Be careful with this one"}</p>
         <p className="mt-0.5 text-muted-foreground">{check.reason}</p>
@@ -232,7 +232,7 @@ export function Select(props: ComponentProps<"select">) {
   return (
     <select
       {...props}
-      className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="h-10 w-full rounded-lg border border-input bg-card px-3 text-base outline-none transition-[color,box-shadow] md:text-sm focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
     />
   )
 }
@@ -245,7 +245,7 @@ export function Stars({ rating }: { rating: number }) {
           key={value}
           className={cn(
             "size-4",
-            value <= rating ? "fill-amber-300 text-amber-300" : "text-muted-foreground/40",
+            value <= rating ? "fill-star text-star" : "text-muted-foreground/40",
           )}
         />
       ))}
@@ -289,7 +289,7 @@ export const chartTooltip = {
 /** Tells the person who posted that their own wording was flagged. */
 export function RiskyPostNotice({ what }: { what: string }) {
   return (
-    <div role="alert" className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+    <div role="alert" className="mb-5 rounded-lg border border-warn/30 bg-warn/10 p-3 text-sm">
       <p className="font-medium">Your {what} is posted, but its wording looks risky.</p>
       <p className="mt-1 text-muted-foreground">
         People see a warning on it, and the admin has been told. Never ask for fees or deposits, and

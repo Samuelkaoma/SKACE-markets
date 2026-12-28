@@ -11,6 +11,8 @@ const securityHeaders = {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // Only the Dockerfile sets this. It makes a small folder that runs on its own.
+  output: process.env.SKACE_STANDALONE ? "standalone" : undefined,
   images: {
     unoptimized: true,
   },

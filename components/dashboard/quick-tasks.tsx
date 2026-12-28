@@ -230,7 +230,7 @@ function PostQuickTask() {
             )}
             {!workers && !failed && <p className="p-3 text-sm text-muted-foreground">Looking for workers.</p>}
             {failed && (
-              <p className="p-3 text-sm text-amber-300">
+              <p className="p-3 text-sm text-warn">
                 The list could not be loaded. You can still post to anyone suitable.
               </p>
             )}
@@ -261,7 +261,7 @@ export function EmployerQuickTasks({ tasks }: { tasks: PostedQuickTask[] }) {
                     {task.offeredToName ? `Offered to ${task.offeredToName}` : "Open to anyone suitable"}
                   </p>
                   {!task.covered && (
-                    <p className="mt-0.5 text-sm text-amber-300">
+                    <p className="mt-0.5 text-sm text-warn">
                       Workers cannot see this. Your wallet no longer covers the price.
                     </p>
                   )}

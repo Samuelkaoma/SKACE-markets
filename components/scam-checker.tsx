@@ -39,7 +39,7 @@ export function ScamChecker() {
       </Field>
       <SubmitButton pending={state.pending} className="justify-self-start">Check it</SubmitButton>
       <div role="status">
-        {state.error && <p className="text-sm text-red-300">{state.error}</p>}
+        {state.error && <p className="text-sm text-bad">{state.error}</p>}
         {state.check &&
           (state.check.level === "low" ? (
             <p className="rounded-lg border p-3 text-sm">

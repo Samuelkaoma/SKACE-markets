@@ -215,7 +215,7 @@ export function AdminDashboardView({
           label: "Trends",
           content: () => (
             <div className="grid gap-4">
-              <p className="rounded-lg bg-amber-500/10 p-3 text-sm">
+              <p className="rounded-lg bg-warn/10 p-3 text-sm">
                 These charts use sample numbers to show the layout. They are not real activity.
               </p>
               <div className="grid gap-4 lg:grid-cols-2">

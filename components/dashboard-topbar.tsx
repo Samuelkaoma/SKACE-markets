@@ -1,6 +1,6 @@
 "use client"
 
-import { Activity, LogOut } from "lucide-react"
+import { LogOut } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 
@@ -26,7 +26,12 @@ export function DashboardTopbar({ session }: { session: SessionUser | null }) {
           href="/"
           className="mr-auto flex items-center gap-2 rounded-md font-semibold whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Activity className="size-5 text-primary" aria-hidden />
+          {/* Money held between two people. */}
+          <svg viewBox="0 0 20 20" className="size-5" aria-hidden>
+            <rect width="4" height="20" rx="1.5" className="fill-primary" />
+            <circle cx="10" cy="10" r="3" className="fill-held" />
+            <rect x="16" width="4" height="20" rx="1.5" className="fill-primary" />
+          </svg>
           <span>SKACE<span className="hidden sm:inline"> Markets</span></span>
         </Link>
         {session && (

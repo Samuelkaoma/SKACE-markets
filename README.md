@@ -36,6 +36,16 @@ can pay for work. A forgotten password can only be reset with the recovery code
 people make on their account page. There is no reset by email or SMS, and no ID check. A proxy in front must
 pass the `Host` header on, or every change is refused as coming from another site.
 
+## Putting it on a server
+
+The `Dockerfile` builds everything, and the app listens on port 3000.
+
+- Mount a named volume at `/data`. Without one, every new version starts with an empty database. A host
+  folder only works if it belongs to user 1000.
+- Use HTTPS. Without it, browsers drop the sign-in cookie and nobody stays signed in.
+- For a demo, set `SKACE_DEMO=1` when the container runs.
+- Run one copy only. The database is a file. To back it up, stop the app and copy all of `/data`.
+
 ## Checks
 
 ```

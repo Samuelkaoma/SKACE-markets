@@ -282,7 +282,7 @@ export function FreelancerDashboardView({
           content: () => (
             <div className="grid gap-6">
               <Panel className="grid items-center gap-6 sm:grid-cols-[auto_1fr]">
-                {data.trustReasons && <TrustMeter score={data.trustScore} size="md" />}
+                {data.trustReasons && <TrustMeter score={data.trustScore} />}
                 <div className="grid gap-3 text-sm">
                   <h2 className="text-base font-semibold">
                     {data.trustReasons ? `Why your score is ${data.trustScore}` : "You are new here"}
