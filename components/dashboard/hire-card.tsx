@@ -225,6 +225,28 @@ function EmployerMoney({ hire }: { hire: HireView }) {
   )
 }
 
+function LeaveButton({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
+  const { run, pending } = useAction()
+  const label = viewer === "employer" ? "Cancel this hire" : "Hand the job back"
+
+  return (
+    <ConfirmButton
+      variant="ghost"
+      pending={pending}
+      title={`${label}?`}
+      description={
+        hire.escrow
+          ? `You are not paid, and ${formatMoney(hire.amount)} goes back to ${hire.company}. This cannot be undone.`
+          : "No money has been held yet. This cannot be undone."
+      }
+      confirmLabel={label}
+      onConfirm={() => void run("/api/hires/leave", { hireId: hire.id }, "The job is cancelled.")}
+    >
+      {label}
+    </ConfirmButton>
+  )
+}
+
 function NextStep({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
   const [reporting, setReporting] = useState(false)
   const other = viewer === "employer" ? hire.freelancerName : hire.company
@@ -238,7 +260,15 @@ function NextStep({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
   }
 
   if (hire.status === "cancelled") {
-    return <p className="text-sm text-muted-foreground">An admin returned the money to {hire.company}.</p>
+    return (
+      <p className="text-sm text-muted-foreground">
+        {!hire.escrow
+          ? "This job was cancelled before any money was held."
+          : hire.escrow.disputeReason
+            ? `An admin returned the money to ${hire.company}.`
+            : `${hire.freelancerName} handed the job back. The money went back to ${hire.company}.`}
+      </p>
+    )
   }
 
   if (hire.escrow?.status === "DISPUTED") {
@@ -270,6 +300,7 @@ function NextStep({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
             Report a problem
           </Button>
         )}
+        {(viewer === "freelancer" || !hire.escrow) && <LeaveButton hire={hire} viewer={viewer} />}
       </div>
     </div>
   )
@@ -296,7 +327,7 @@ export function HireCard({ hire, viewer }: { hire: HireView; viewer: Viewer }) {
       <dl className="grid gap-3 text-sm">
         <div>
           <dt className="text-muted-foreground">Agreed work</dt>
-          <dd className="mt-0.5 text-pretty">{hire.scopeSummary}</dd>
+          <dd className="mt-0.5 text-pretty break-words whitespace-pre-line">{hire.scopeSummary}</dd>
         </div>
         {hire.directions && (
           <div>

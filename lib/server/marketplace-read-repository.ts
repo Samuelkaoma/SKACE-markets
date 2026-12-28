@@ -4,6 +4,7 @@ import { platformSignals } from "@/lib/data/demo-signals"
 import { demoAccounts } from "@/lib/data/demo-users"
 import { clearAndReseedDatabase, fromSqlBoolean, getDatabase, parseJson } from "@/lib/server/database"
 import { ngwee, type Ngwee } from "@/lib/money"
+import { isDemoMode } from "@/lib/server/demo-mode"
 import type {
   AchievementItem,
   ActivityItem,
@@ -52,6 +53,7 @@ export interface ApplicationRecord {
   freelancerName: string
   freelancerHeadline: string
   freelancerTrustScore: number
+  freelancerJobsDone: number
   freelancerRate: Ngwee
 }
 
@@ -85,8 +87,14 @@ const userRows = (role?: string) => {
 }
 
 const JOB_QUERY = `
-  SELECT jobs.*, quick_tasks.job_id IS NOT NULL AS is_quick_task
-  FROM jobs LEFT JOIN quick_tasks ON quick_tasks.job_id = jobs.id
+  SELECT jobs.*, CASE
+    WHEN quick_tasks.job_id IS NOT NULL THEN 'quick'
+    WHEN service_orders.job_id IS NOT NULL THEN 'service'
+    ELSE 'job'
+  END AS kind
+  FROM jobs
+  LEFT JOIN quick_tasks ON quick_tasks.job_id = jobs.id
+  LEFT JOIN service_orders ON service_orders.job_id = jobs.id
 `
 
 const jobRows = () =>
@@ -245,7 +253,7 @@ function mapJob(row: any, applicantIds: string[], counts?: { applications: numbe
     id: row.id,
     employerId: row.employer_id,
     title: row.title,
-    isQuickTask: fromSqlBoolean(row.is_quick_task),
+    kind: row.kind,
     company: row.company,
     category: row.category,
     tags: parseJson(row.tags_json, []),
@@ -318,7 +326,7 @@ function sessionUsers() {
 }
 
 export function listDemoAccounts(): DemoAccount[] {
-  return demoAccounts
+  return isDemoMode() ? demoAccounts : []
 }
 
 export function resetMarketplaceData() {
@@ -380,7 +388,7 @@ export function listJobs(): Job[] {
 
 /** Jobs people apply to. Quick tasks are listed by the quick task service. */
 export function listOpenJobs() {
-  return listJobs().filter((job) => job.status === "open" && !job.isQuickTask)
+  return listJobs().filter((job) => job.status === "open" && job.kind === "job")
 }
 
 export function getJobById(id: string) {
@@ -392,7 +400,7 @@ export function getJobById(id: string) {
 }
 
 export function getJobsForEmployer(employerId: string) {
-  return listJobs().filter((job) => job.employerId === employerId && !job.isQuickTask)
+  return listJobs().filter((job) => job.employerId === employerId && job.kind === "job")
 }
 
 export function getApplicantsForEmployer(employerId: string) {
@@ -400,9 +408,9 @@ export function getApplicantsForEmployer(employerId: string) {
   return listFreelancers().filter((freelancer) => ids.has(freelancer.id))
 }
 
-/** Taking a quick task makes an application behind the scenes. Nobody applied, so it is not listed. */
+/** Quick tasks and orders make an application behind the scenes. Nobody applied, so it is not listed. */
 function listAppliedTo(jobs: Map<string, Job>) {
-  return applicationRows().filter((row) => !jobs.get(row.job_id)?.isQuickTask)
+  return applicationRows().filter((row) => jobs.get(row.job_id)?.kind === "job")
 }
 
 function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<string, FreelancerProfile>) {
@@ -429,6 +437,7 @@ function applicationRecord(row: any, jobs: Map<string, Job>, freelancers: Map<st
     freelancerName: freelancer.name,
     freelancerHeadline: freelancer.headline,
     freelancerTrustScore: freelancer.trustScore,
+    freelancerJobsDone: freelancer.completedProjects,
     freelancerRate: freelancer.hourlyRate,
   } satisfies ApplicationRecord
 }
@@ -548,6 +557,47 @@ export function listReviewsForUser(userId: string): MarketplaceReview[] {
     }))
 }
 
+/** How many ratings a worker's average is made of. */
+export function getReviewCount(freelancerId: string) {
+  const row = getDatabase().prepare("SELECT review_count AS total FROM users WHERE id = ?").get(freelancerId)
+  return Number(row?.total ?? 0)
+}
+
+/** Average rating of each customer, worked out from the reviews themselves. */
+export function listCustomerRatings() {
+  const rows = getDatabase()
+    .prepare(
+      `SELECT subject_user_id AS id, AVG(rating) AS rating FROM reviews
+       JOIN users ON users.id = subject_user_id
+       WHERE users.role = 'employer' GROUP BY subject_user_id`,
+    )
+    .all() as { id: string; rating: number }[]
+
+  return new Map(rows.map((row) => [row.id, row.rating]))
+}
+
+export interface PublicReview {
+  id: string
+  rating: number
+  comment: string
+  authorName: string
+  date: string
+}
+
+/** What any member can read about a worker or customer, newest first. */
+export function listPublicReviews(userId: string): PublicReview[] {
+  const rows = getDatabase()
+    .prepare(
+      `SELECT reviews.id, rating, comment, COALESCE(users.company, users.name) AS authorName,
+              substr(reviews.created_at, 1, 10) AS date
+       FROM reviews JOIN users ON users.id = author_user_id
+       WHERE subject_user_id = ? ORDER BY reviews.created_at DESC LIMIT 50`,
+    )
+    .all(userId) as unknown as PublicReview[]
+
+  return rows.map((row) => ({ ...row }))
+}
+
 /** Hires this user has already reviewed. */
 export function listReviewedHireIds(authorUserId: string) {
   const rows = getDatabase()
@@ -608,7 +658,18 @@ export function getDisputeById(id: string) {
 }
 
 export function listFraudFlags(): FraudFlag[] {
-  return (getDatabase().prepare("SELECT * FROM fraud_flags ORDER BY detected_at DESC").all() as any[]).map((row) => ({
+  const rows = getDatabase()
+    .prepare(
+      `SELECT fraud_flags.*, kind, target_id, users.id IS NOT NULL AS can_suspend
+       FROM fraud_flags
+       LEFT JOIN flag_targets ON flag_id = fraud_flags.id
+       LEFT JOIN users ON users.id = account_id AND role <> 'admin'
+         AND users.id NOT IN (SELECT user_id FROM suspensions)
+       ORDER BY detected_at DESC`,
+    )
+    .all() as any[]
+
+  return rows.map((row) => ({
     id: row.id,
     account: row.account,
     accountId: row.account_id,
@@ -617,6 +678,8 @@ export function listFraudFlags(): FraudFlag[] {
     confidence: row.confidence,
     detectedAt: relativeLabel(row.detected_at),
     reason: row.reason,
+    target: row.kind ? { kind: row.kind, id: row.target_id } : null,
+    canSuspend: fromSqlBoolean(row.can_suspend),
   }))
 }
 
@@ -629,13 +692,13 @@ export function getWalletSnapshot(userId: string): WalletSnapshot {
     ((getDatabase()
       .prepare(
         `
-          SELECT COALESCE(SUM(amount_ngwee), 0) as total
-          FROM escrows
-          WHERE (employer_id = ? OR freelancer_id = ?)
-            AND status IN ('LOCKED', 'DISPUTED')
+          SELECT
+            (SELECT COALESCE(SUM(amount_ngwee), 0) FROM escrows
+             WHERE (employer_id = ? OR freelancer_id = ?) AND status IN ('LOCKED', 'DISPUTED')) +
+            (SELECT COALESCE(SUM(pot_ngwee), 0) FROM bug_hunts WHERE owner_id = ?) AS total
         `,
       )
-      .get(userId, userId) as any)?.total as Ngwee | undefined) ?? ngwee(0)
+      .get(userId, userId, userId) as any)?.total as Ngwee | undefined) ?? ngwee(0)
 
   return {
     currency: user.currency,

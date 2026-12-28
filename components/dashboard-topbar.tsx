@@ -10,7 +10,8 @@ import type { SessionUser } from "@/lib/types"
 
 const ROLE_LABEL = { freelancer: "Worker", employer: "Employer", admin: "Admin" }
 
-export function DashboardTopbar({ session }: { session: SessionUser }) {
+/** The bar on every page. Pass null for someone who has not signed in. */
+export function DashboardTopbar({ session }: { session: SessionUser | null }) {
   const router = useRouter()
   const { run, pending } = useAction()
 
@@ -20,23 +21,37 @@ export function DashboardTopbar({ session }: { session: SessionUser }) {
 
   return (
     <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:gap-4 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-2 rounded-md font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mr-auto flex items-center gap-2 rounded-md font-semibold whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Activity className="size-5 text-primary" aria-hidden />
-          SKACE Markets
+          <span>SKACE<span className="hidden sm:inline"> Markets</span></span>
         </Link>
-        <div className="flex min-w-0 items-center gap-3">
-          <p className="hidden truncate text-sm text-muted-foreground sm:block">
+        {session && (
+          <p className="hidden truncate text-sm text-muted-foreground md:block">
             {session.name}, {ROLE_LABEL[session.role]}
           </p>
-          <Button variant="ghost" size="sm" onClick={() => void signOut()} disabled={pending}>
-            <LogOut />
-            Sign out
+        )}
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="/forum">Forum</Link>
+        </Button>
+        {session ? (
+          <>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href={session.dashboardPath}>Your work</Link>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Sign out" onClick={() => void signOut()} disabled={pending}>
+              <LogOut />
+              <span className="hidden sm:inline">Sign out</span>
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" asChild>
+            <Link href="/auth">Sign in</Link>
           </Button>
-        </div>
+        )}
       </div>
     </header>
   )

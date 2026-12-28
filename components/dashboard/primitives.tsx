@@ -86,6 +86,11 @@ export function trustTone(score: number) {
   return score >= 80 ? "good" : score >= 60 ? "warn" : "bad"
 }
 
+/** A new worker has no score to judge yet, so a low number would be unfair. */
+export function TrustPill({ score, jobsDone }: { score: number; jobsDone: number }) {
+  return jobsDone === 0 ? <Pill>New here</Pill> : <Pill tone={trustTone(score)}>Trust {score}</Pill>
+}
+
 export interface AttentionItem {
   id: string
   text: string
@@ -287,7 +292,7 @@ export function RiskyPostNotice({ what }: { what: string }) {
     <div role="alert" className="mb-5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
       <p className="font-medium">Your {what} is posted, but its wording looks risky.</p>
       <p className="mt-1 text-muted-foreground">
-        Workers see a warning on it, and the admin has been told. Never ask for fees or deposits, and
+        People see a warning on it, and the admin has been told. Never ask for fees or deposits, and
         keep chat and payment on SKACE.
       </p>
     </div>

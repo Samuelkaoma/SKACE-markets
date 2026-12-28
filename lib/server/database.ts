@@ -5,8 +5,10 @@ import { cwd } from "node:process"
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 
 import { migrateLegacyDatabase } from "@/lib/server/db/migrate-legacy"
-import { initializeSchema } from "@/lib/server/db/schema"
+import { initializeSchema, REVIEW_LOCKS } from "@/lib/server/db/schema"
 import { seedDatabase, seedLocalWork } from "@/lib/server/db/seed"
+import { createFirstAdmin } from "@/lib/server/db/first-admin"
+import { isDemoMode } from "@/lib/server/demo-mode"
 
 // Next.js reloads modules in development, so the connection lives on globalThis.
 type DatabaseGlobal = typeof globalThis & {
@@ -46,7 +48,9 @@ function openDatabase() {
   migrateLegacyDatabase(database)
   initializeSchema(database)
 
-  if (countUsers(database) === 0) {
+  if (!isDemoMode()) {
+    createFirstAdmin(database)
+  } else if (countUsers(database) === 0) {
     seedDatabase(database)
   } else if (!database.prepare("SELECT 1 FROM work_settings LIMIT 1").get()) {
     seedLocalWork(database)
@@ -81,7 +85,10 @@ export function clearAndReseedDatabase() {
   inTransaction(() => {
     database.exec(`
       DELETE FROM sessions;
+      DELETE FROM rate_events;
       DELETE FROM disputes;
+      -- The demo reset is the only thing that may clear reviews.
+      DROP TRIGGER reviews_no_delete;
       DELETE FROM reviews;
       DELETE FROM escrows;
       DELETE FROM hires;
@@ -92,6 +99,7 @@ export function clearAndReseedDatabase() {
       DELETE FROM jobs;
       DELETE FROM users;
     `)
+    database.exec(REVIEW_LOCKS)
 
     seedDatabase(database)
   })

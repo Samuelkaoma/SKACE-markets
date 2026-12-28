@@ -8,6 +8,7 @@ import type {
   EscrowStatus,
   HireStatus,
   Job,
+  PostKind,
   RateType,
   RiskLevel,
   TrustMetrics,
@@ -363,7 +364,10 @@ export function raiseFraudFlag(input: {
   severity: RiskLevel
   confidence: number
   reason: string
+  target?: { kind: PostKind; id: string }
+  reporterId?: string
 }) {
+  const id = createId("flag")
   getDatabase()
     .prepare(
       `
@@ -373,7 +377,7 @@ export function raiseFraudFlag(input: {
       `,
     )
     .run(
-      createId("flag"),
+      id,
       input.account,
       input.accountId,
       input.type,
@@ -382,6 +386,12 @@ export function raiseFraudFlag(input: {
       nowIso(),
       input.reason,
     )
+
+  if (input.target) {
+    getDatabase()
+      .prepare("INSERT INTO flag_targets (flag_id, kind, target_id, reporter_id) VALUES (?, ?, ?, ?)")
+      .run(id, input.target.kind, input.target.id, input.reporterId ?? null)
+  }
 }
 
 export function addTrustEvent(userId: string, type: string, effect: number, note: string) {
@@ -459,6 +469,7 @@ export function updateFreelancerProfileState(
     totalEarnings: Ngwee
     completedProjects: number
     averageReview: number
+    reviewCount: number
     averageResponseHours: number
     trustHistory: TrustTimelinePoint[]
     earningsHistory: EarningsPoint[]
@@ -472,6 +483,7 @@ export function updateFreelancerProfileState(
             total_earnings_ngwee = ?,
             completed_projects = ?,
             average_review = ?,
+            review_count = ?,
             average_response_hours = ?,
             completion_rate = ?,
             peer_review_avg = ?,
@@ -489,6 +501,7 @@ export function updateFreelancerProfileState(
       state.totalEarnings,
       state.completedProjects,
       state.averageReview,
+      state.reviewCount,
       state.averageResponseHours,
       state.metrics.completionRate,
       state.metrics.peerReviewAvg,

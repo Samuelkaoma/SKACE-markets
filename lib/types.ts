@@ -26,6 +26,7 @@ export type RiskLevel = "low" | "medium" | "high" | "critical"
 export type VerificationState = "verified" | "review" | "unverified"
 export type AvailabilityState = "open" | "limited" | "busy"
 export type JobCategory = (typeof JOB_CATEGORIES)[number]
+export type JobKind = "job" | "quick" | "service"
 export type WorkMode = (typeof WORK_MODES)[number]
 export type RateType = (typeof RATE_TYPES)[number]
 export type JobStatus = (typeof JOB_STATUSES)[number]
@@ -96,8 +97,8 @@ export interface Job {
   id: string
   employerId: string
   title: string
-  /** Quick tasks have their own list and are never applied to. */
-  isQuickTask: boolean
+  /** Only a plain job takes applications. The others start with the money already held. */
+  kind: JobKind
   company: string
   category: JobCategory
   tags: string[]
@@ -276,7 +277,13 @@ export interface FraudFlag {
   confidence: number
   detectedAt: string
   reason: string
+  /** The post it is about, when an admin can still act on it. */
+  target: { kind: PostKind; id: string } | null
+  canSuspend: boolean
 }
+
+export const POST_KINDS = ["job", "offer", "topic", "post", "hunt"] as const
+export type PostKind = (typeof POST_KINDS)[number]
 
 export interface TrustEvent {
   id: string

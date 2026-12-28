@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react"
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
+import { AccountPanel, recoveryReminder } from "@/components/dashboard/account-panel"
+import { OwnerHunts } from "@/components/dashboard/bug-hunts"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { HireCard } from "@/components/dashboard/hire-card"
 import { EmployerQuickTasks } from "@/components/dashboard/quick-tasks"
@@ -19,9 +21,11 @@ import {
   RiskyPostNotice,
   Select,
   SubmitButton,
-  trustTone,
+  TrustPill,
   type AttentionItem,
 } from "@/components/dashboard/primitives"
+import { RatingButton } from "@/components/rating-button"
+import { BrowseServices } from "@/components/dashboard/services"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -121,16 +125,14 @@ function ApplicationCard({ application, rating }: { application: Application; ra
         <div>
           <h3 className="font-semibold">{application.freelancerName}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">{application.freelancerHeadline}</p>
+          <RatingButton userId={application.freelancerId} name={application.freelancerName} rating={rating} />
         </div>
-        <Pill tone={trustTone(application.freelancerTrustScore)}>
-          Trust {application.freelancerTrustScore}
-        </Pill>
+        <TrustPill score={application.freelancerTrustScore} jobsDone={application.freelancerJobsDone} />
       </header>
       <RiskNotice check={application.scamCheck} />
       <p className="text-pretty">{application.coverLetter}</p>
       <p className="text-sm text-muted-foreground tabular-nums">
-        For {application.jobTitle}. {application.fitScore}% match, {application.estimatedDays} days
-        {rating > 0 && `, rated ${rating.toFixed(1)} of 5`}.
+        For {application.jobTitle}. {application.fitScore}% match, {application.estimatedDays} days.
       </p>
       <footer className="flex items-center justify-between gap-4 border-t pt-4">
         <span className="font-semibold tabular-nums">
@@ -310,11 +312,17 @@ function attention(data: EmployerDashboardSnapshot): AttentionItem[] {
     }
     return []
   })
+  const reports = data.findings
+    .filter((finding) => finding.status === "waiting")
+    .map((finding) => ({ id: finding.id, tab: "hunts", text: `Check the report from ${finding.finderName}: ${finding.title}` }))
+  const leftovers = data.hunts
+    .filter((hunt) => hunt.status !== "open" && hunt.free > 0)
+    .map((hunt) => ({ id: hunt.id, tab: "hunts", text: `Take back ${formatMoney(hunt.free)} left in ${hunt.title}` }))
   const waiting = waitingApplicants(data).length
 
   return waiting
-    ? [...hires, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }]
-    : hires
+    ? [...hires, ...reports, ...leftovers, { id: "applications", tab: "applicants", text: `${waiting} ${waiting === 1 ? "applicant is" : "applicants are"} waiting for an answer` }, ...recoveryReminder(data.account)]
+    : [...hires, ...reports, ...leftovers, ...recoveryReminder(data.account)]
 }
 
 export function EmployerDashboardView({
@@ -381,6 +389,18 @@ export function EmployerDashboardView({
           count: data.quickTasks.length,
           content: () => <EmployerQuickTasks tasks={data.quickTasks} />,
         },
+        {
+          id: "services",
+          label: "Services",
+          count: data.offers.length,
+          content: (open) => <BrowseServices offers={data.offers} onOrdered={() => open("hires")} />,
+        },
+        {
+          id: "hunts",
+          label: "Bug hunts",
+          count: data.hunts.length,
+          content: () => <OwnerHunts hunts={data.hunts} findings={data.findings} />,
+        },
         { id: "post", label: "Post a job", content: (open) => <PostJobForm onPosted={() => open("jobs")} /> },
         {
           id: "jobs",
@@ -388,7 +408,8 @@ export function EmployerDashboardView({
           count: data.jobs.length,
           content: () => (
             <div className="grid gap-6">
-              <ul className="divide-y rounded-xl border bg-card">
+              {data.jobs.length === 0 && <EmptyState title="No jobs yet">Jobs you post show up here.</EmptyState>}
+              <ul className="divide-y rounded-xl border bg-card empty:hidden">
                 {data.jobs.map((job) => (
                   <li key={job.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-4">
                     <div className="min-w-0">
@@ -424,6 +445,7 @@ export function EmployerDashboardView({
             <ReviewList reviews={data.reviews} empty="Workers can review you after a job is finished and paid." />
           ),
         },
+        { id: "account", label: "Account", content: () => <AccountPanel account={data.account} role={session.role} /> },
       ]}
     />
   )

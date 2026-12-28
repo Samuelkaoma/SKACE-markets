@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react"
 import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
+import { AccountPanel, recoveryReminder } from "@/components/dashboard/account-panel"
+import { FinderHunts } from "@/components/dashboard/bug-hunts"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { HireCard } from "@/components/dashboard/hire-card"
 import { WorkerQuickTasks } from "@/components/dashboard/quick-tasks"
@@ -19,6 +21,9 @@ import {
   SubmitButton,
   type AttentionItem,
 } from "@/components/dashboard/primitives"
+import { WorkerServices } from "@/components/dashboard/services"
+import { RatingButton } from "@/components/rating-button"
+import { ReportButton } from "@/components/report-button"
 import { TrustMeter } from "@/components/trust-meter"
 import { Button } from "@/components/ui/button"
 import {
@@ -129,6 +134,7 @@ function JobCard({ job }: { job: Job }) {
           <p className="mt-0.5 text-sm text-muted-foreground">
             {job.company}, {(WORK_MODE[job.workMode] ?? job.workMode).toLowerCase()}, {job.posted}
           </p>
+          <RatingButton userId={job.customerId} name={job.company} rating={job.customerRating} />
         </div>
         <Pill>{job.match}% match</Pill>
       </header>
@@ -137,7 +143,10 @@ function JobCard({ job }: { job: Job }) {
       {job.reasons.length > 0 && <p className="text-sm text-muted-foreground">{job.reasons.join(". ")}.</p>}
       <footer className="flex items-center justify-between gap-4 border-t pt-4">
         <span className="font-semibold tabular-nums">{job.budget}</span>
-        <ApplyDialog job={job} />
+        <div className="flex items-center gap-1">
+          <ReportButton kind="job" id={job.id} what="this job" />
+          <ApplyDialog job={job} />
+        </div>
       </footer>
     </article>
   )
@@ -161,7 +170,11 @@ function attention(data: FreelancerDashboardSnapshot): AttentionItem[] {
     return []
   })
 
-  return [...offers, ...hires]
+  const setup = data.workSettings
+    ? []
+    : [{ id: "setup", tab: "quick", text: "Say where you work and what you do, so tasks near you can find you" }]
+
+  return [...offers, ...hires, ...setup, ...recoveryReminder(data.account)]
 }
 
 export function FreelancerDashboardView({
@@ -213,6 +226,18 @@ export function FreelancerDashboardView({
             ),
         },
         {
+          id: "hunts",
+          label: "Bug hunts",
+          count: data.hunts.length,
+          content: () => <FinderHunts hunts={data.hunts} findings={data.findings} />,
+        },
+        {
+          id: "services",
+          label: "Your services",
+          count: data.offers.length,
+          content: () => <WorkerServices offers={data.offers} />,
+        },
+        {
           id: "hires",
           label: "Your work",
           count: data.hires.length,
@@ -257,18 +282,21 @@ export function FreelancerDashboardView({
           content: () => (
             <div className="grid gap-6">
               <Panel className="grid items-center gap-6 sm:grid-cols-[auto_1fr]">
-                <TrustMeter score={data.trustScore} size="md" />
+                {data.trustReasons && <TrustMeter score={data.trustScore} size="md" />}
                 <div className="grid gap-3 text-sm">
-                  <h2 className="text-base font-semibold">Why your score is {data.trustScore}</h2>
+                  <h2 className="text-base font-semibold">
+                    {data.trustReasons ? `Why your score is ${data.trustScore}` : "You are new here"}
+                  </h2>
+                  {!data.trustReasons && <p>Customers see "New here" until your first job is finished. Then you get a score.</p>}
                   <ul className="grid gap-1.5">
-                    {data.trustReasons.drivers.map((reason) => (
+                    {data.trustReasons?.drivers.map((reason) => (
                       <li key={reason}><Pill tone="good">Helps</Pill> <span className="ml-1.5">{reason}</span></li>
                     ))}
-                    {data.trustReasons.cautions.map((reason) => (
+                    {data.trustReasons?.cautions.map((reason) => (
                       <li key={reason}><Pill tone="warn">Hurts</Pill> <span className="ml-1.5">{reason}</span></li>
                     ))}
                   </ul>
-                  <p className="text-muted-foreground">Finish jobs, reply quickly and earn good reviews to raise it.</p>
+                  <p className="text-muted-foreground">Finish jobs, earn good reviews and help others on the forum to raise it.</p>
                 </div>
               </Panel>
               <ReviewList reviews={data.reviews} empty="Employers can review you after a job is finished and paid." />
@@ -299,6 +327,7 @@ export function FreelancerDashboardView({
             </div>
           ),
         },
+        { id: "account", label: "Account", content: () => <AccountPanel account={data.account} role={session.role} /> },
       ]}
     />
   )

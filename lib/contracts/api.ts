@@ -1,9 +1,12 @@
 import { z } from "zod"
+import { REJECT_REASONS, SEVERITIES } from "@/lib/domain/bug-hunts"
+import { BOARD_IDS } from "@/lib/domain/boards"
 import { PLACE_IDS } from "@/lib/matching/places"
 import { QUICK_TASK_MAX_KWACHA, SERVICE_IDS } from "@/lib/matching/services"
 import { isWholeNgwee, kwacha } from "@/lib/money"
 import {
   JOB_CATEGORIES,
+  POST_KINDS,
   RATE_TYPES,
   WORK_MODES,
 } from "@/lib/types"
@@ -50,10 +53,6 @@ export const EscrowRequestSchema = z.object({
   balance: kwachaAmount(1_000_000, { allowZero: true }),
 })
 
-export const RecommendationQuerySchema = z.object({
-  userId: z.string().trim().min(1).max(64).default("freelancer-001"),
-})
-
 export const ActivityLogSchema = z.object({
   userId: z.string().trim().min(1).max(64),
   action: z.enum(["JOB_POST", "LOGIN", "MESSAGE"]),
@@ -67,6 +66,53 @@ export const AnomalyRequestSchema = z.object({
 export const DemoLoginSchema = z.object({
   userId: z.string().trim().min(1).max(64),
   demoCode: z.string().trim().min(4).max(32),
+})
+
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email("Enter a valid email address."))
+const newPassword = z.string().min(10, "Use at least 10 characters.").max(128)
+const personName = z.string().trim().min(2).max(60)
+
+export const SignInSchema = z.object({ email, password: z.string().min(1).max(128) })
+
+/** The same rules as signing in, so the first admin can always get in. */
+export const FirstAdminSchema = z.object({
+  SKACE_ADMIN_EMAIL: email,
+  SKACE_ADMIN_PASSWORD: z.string().min(14, "Use at least 14 characters.").max(128),
+})
+
+export const SignUpSchema = z
+  .object({
+    role: z.enum(["freelancer", "employer"]),
+    name: personName,
+    company: z.string().trim().max(80).default(""),
+    email,
+    password: newPassword,
+    areaId: z.enum(PLACE_IDS),
+  })
+  .refine(({ password, email }) => password.toLowerCase() !== email, {
+    message: "Do not use your email as your password.",
+    path: ["password"],
+  })
+
+export const RecoveryCodeSchema = z.object({ password: z.string().min(1).max(128) })
+
+export const PasswordRecoverySchema = z.object({
+  email,
+  code: z.string().trim().min(1).max(64),
+  password: newPassword,
+})
+
+export const PasswordChangeSchema = z.object({
+  current: z.string().min(1).max(128),
+  next: newPassword,
+})
+
+export const ProfileSchema = z.object({
+  name: personName,
+  headline: z.string().trim().max(80).default(""),
+  bio: z.string().trim().max(600).default(""),
+  skills: z.array(z.string().trim().min(2).max(40)).max(12).default([]),
+  company: z.string().trim().max(80).default(""),
 })
 
 export const JobCreateSchema = z.object({
@@ -117,6 +163,97 @@ export const QuickTaskActionSchema = z.object({
   taskId: z.string().trim().min(1).max(64),
 })
 
+const id = z.string().trim().min(1).max(64)
+
+export const OfferCreateSchema = z.object({
+  serviceId: z.enum(SERVICE_IDS),
+  title: z.string().trim().min(8).max(80),
+  description: z.string().trim().min(30).max(1500),
+  price: kwachaAmount(100_000),
+  deliveryDays: z.number().int().min(1).max(90),
+})
+
+export const OfferStatusSchema = z.object({ offerId: id, active: z.boolean() })
+
+export const OfferOrderSchema = z.object({
+  offerId: id,
+  /** What the customer saw, so a price change cannot surprise them. */
+  price: kwachaAmount(100_000),
+  brief: z.string().trim().min(16).max(1500),
+  directions: z.string().trim().min(8).max(300),
+  areaId: z.enum(PLACE_IDS).nullable().default(null),
+})
+
+const forumText = z.string().trim().min(2).max(5000)
+
+export const TopicCreateSchema = z.object({
+  boardId: z.enum(BOARD_IDS),
+  title: z.string().trim().min(8).max(120),
+  body: forumText.min(16),
+})
+
+export const ReplyCreateSchema = z.object({ topicId: id, body: forumText })
+export const ThanksSchema = z.object({ postId: id })
+
+export const HuntCreateSchema = z
+  .object({
+    title: z.string().trim().min(8).max(100),
+    scope: z.string().trim().min(30).max(3000),
+    outOfScope: z.string().trim().min(4).max(2000),
+    low: kwachaAmount(100_000),
+    medium: kwachaAmount(100_000),
+    high: kwachaAmount(100_000),
+    pot: kwachaAmount(1_000_000),
+    allowed: z.literal(true, "Confirm that you may let others test this."),
+  })
+  .refine(({ low, medium, high }) => low <= medium && medium <= high, {
+    message: "A worse problem cannot pay less.",
+    path: ["high"],
+  })
+  .refine(({ pot, high }) => pot >= high, {
+    message: "The pot must cover at least one serious problem.",
+    path: ["pot"],
+  })
+
+export const HuntActionSchema = z.object({ huntId: id })
+
+export const FindingCreateSchema = z.object({
+  huntId: id,
+  title: z.string().trim().min(8).max(120),
+  severity: z.enum(SEVERITIES),
+  steps: z.string().trim().min(40, "Write out each step, so someone else can repeat it.").max(5000),
+  expected: z.string().trim().min(10).max(1000),
+  actual: z.string().trim().min(10).max(1000),
+  proof: z.string().trim().min(20, "Paste real output or a link to a recording.").max(5000),
+})
+
+export const FindingDecisionSchema = z.discriminatedUnion("accept", [
+  z.object({ findingId: id, accept: z.literal(true), severity: z.enum(SEVERITIES) }),
+  z.object({
+    findingId: id,
+    accept: z.literal(false),
+    reason: z.enum(REJECT_REASONS),
+    reply: z.string().trim().min(16).max(1000),
+  }),
+])
+
+export const FindingActionSchema = z.object({ findingId: id })
+
+export const ReportSchema = z.object({
+  kind: z.enum(POST_KINDS),
+  id,
+  reason: z.string().trim().min(10).max(500),
+})
+
+const adminReason = z.string().trim().min(8).max(500)
+
+export const ModerationSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("dismiss-flag"), id, reason: adminReason }),
+  z.object({ action: z.literal("take-down"), kind: z.enum(POST_KINDS), id, reason: adminReason }),
+  z.object({ action: z.literal("suspend"), id, reason: adminReason }),
+  z.object({ action: z.literal("restore"), id, reason: adminReason }),
+])
+
 export const ApplicationCreateSchema = z.object({
   jobId: z.string().trim().min(1).max(64),
   coverLetter: z.string().trim().min(20).max(2000),
@@ -130,7 +267,7 @@ export const HireCreateSchema = z.object({
   scopeSummary: z.string().trim().min(16).max(1000),
 })
 
-export const EscrowFundSchema = z.object({
+export const HireActionSchema = z.object({
   hireId: z.string().trim().min(1).max(64),
 })
 
@@ -148,6 +285,10 @@ export const DisputeResolveSchema = z.object({
   disputeId: z.string().trim().min(1).max(64),
   action: z.enum(["release", "refund"]),
   resolution: z.string().trim().min(12).max(2000),
+})
+
+export const ReviewsQuerySchema = z.object({
+  userId: z.string().trim().min(1).max(64),
 })
 
 export const ReviewCreateSchema = z.object({

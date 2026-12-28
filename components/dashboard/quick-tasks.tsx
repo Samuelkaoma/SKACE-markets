@@ -14,8 +14,11 @@ import {
   RiskyPostNotice,
   Select,
   SubmitButton,
-  trustTone,
+  TrustPill,
 } from "@/components/dashboard/primitives"
+import { RatingButton } from "@/components/rating-button"
+import { ReportButton } from "@/components/report-button"
+import { placeOptions, ServiceOptions } from "@/components/service-options"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAction } from "@/hooks/use-action"
@@ -26,27 +29,6 @@ import { getService, QUICK_TASK_MAX_KWACHA, SERVICES, type ServiceId } from "@/l
 import { formatMoney } from "@/lib/money"
 import type { NearbyTask, NearbyWorker, PostedQuickTask } from "@/lib/server/quick-task-service"
 import { cn } from "@/lib/utils"
-
-function ServiceOptions() {
-  return (
-    <>
-      <optgroup label="In person">
-        {SERVICES.filter((service) => !service.online).map((service) => (
-          <option key={service.id} value={service.id}>{service.label}</option>
-        ))}
-      </optgroup>
-      <optgroup label="Online">
-        {SERVICES.filter((service) => service.online).map((service) => (
-          <option key={service.id} value={service.id}>{service.label}</option>
-        ))}
-      </optgroup>
-    </>
-  )
-}
-
-const placeOptions = PLACES.map((place) => (
-  <option key={place.id} value={place.id}>{place.label}</option>
-))
 
 function Distance({ km, about }: { km: number | null; about: "Within" | "About" }) {
   return (
@@ -230,7 +212,7 @@ function PostQuickTask() {
               <WorkerChoice key={worker.id} checked={offeredTo === worker.id} onChoose={() => setChosen(worker.id)}>
                 <span className="flex items-start justify-between gap-3">
                   <span className="font-medium">{worker.name}</span>
-                  <Pill tone={trustTone(worker.trustScore)}>Trust {worker.trustScore}</Pill>
+                  <TrustPill score={worker.trustScore} jobsDone={worker.jobsDone} />
                 </span>
                 <span className="block text-sm text-muted-foreground">{worker.headline}</span>
                 <span className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground tabular-nums">
@@ -405,6 +387,7 @@ function QuickTaskCard({ task, onAccepted }: { task: NearbyTask; onAccepted: () 
           <p className="mt-0.5 text-sm text-muted-foreground">
             {task.company}, {task.service.toLowerCase()}, {task.postedLabel}
           </p>
+          <RatingButton userId={task.customerId} name={task.company} rating={task.customerRating} />
         </div>
         {task.offeredToYou && <Pill tone="good">Offered to you</Pill>}
       </header>
@@ -415,6 +398,8 @@ function QuickTaskCard({ task, onAccepted }: { task: NearbyTask; onAccepted: () 
           <p className="text-lg font-semibold tabular-nums">{price}</p>
           <Distance km={task.distanceKm} about="About" />
         </div>
+        <div className="flex items-center gap-1">
+        <ReportButton kind="job" id={task.id} what="this task" />
         <ConfirmButton
           pending={pending}
           variant={task.scamCheck.level === "low" ? "default" : "outline"}
@@ -425,6 +410,7 @@ function QuickTaskCard({ task, onAccepted }: { task: NearbyTask; onAccepted: () 
         >
           Accept
         </ConfirmButton>
+        </div>
       </footer>
     </article>
   )

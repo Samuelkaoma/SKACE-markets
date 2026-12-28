@@ -33,7 +33,8 @@ export function DashboardPage({
   stats: DashboardMetric[]
   tabs: DashboardTab[]
 }) {
-  const [tab, setTab] = useState(attention[0]?.tab ?? tabs[0].id)
+  // Account reminders can wait. The page opens on work.
+  const [tab, setTab] = useState(attention.find((item) => item.tab !== "account")?.tab ?? tabs[0].id)
 
   const openFromList = (id: string) => {
     setTab(id)
